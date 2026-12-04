@@ -28,6 +28,8 @@ async function startServer() {
     res.json({
       ok: db.connected,
       backend: db.backend,
+      database: db.database,
+      collections: db.collections,
       timestamp: new Date().toISOString(),
     });
   });

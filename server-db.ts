@@ -1,7 +1,16 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { MongoClient, type Collection, type Document } from 'mongodb';
+import { MongoClient, type Collection, type Db, type Document } from 'mongodb';
+import {
+  ALARMS_SCHEMA_VALIDATOR,
+  buildWorkspaceCollectionValidator,
+  normalizeLedgerDocument,
+  PARTIES_SCHEMA_VALIDATOR,
+  SETTINGS_SCHEMA_VALIDATOR,
+  type StoredLedgerDocument,
+  TRANSACTIONS_SCHEMA_VALIDATOR,
+} from './server-schema.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -14,17 +23,8 @@ if (!fs.existsSync(DATA_DIR)) {
 const VALID_ID_REGEX = /^[a-zA-Z0-9_-]{3,40}$/;
 const VALID_IDENT_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
 
-export interface StoredLedgerDocument {
-  workspaceId: string;
-  transactions: unknown[];
-  parties: unknown[];
-  alarms: unknown[];
-  settings: Record<string, unknown>;
-  updatedAt: string;
-}
-
 let cachedClientPromise: Promise<MongoClient> | null = null;
-let indexInitialized = false;
+let schemaInitialized = false;
 
 function getMongoUri(): string {
   return (process.env.MONGODB_URI || '').trim();
@@ -45,7 +45,7 @@ function extractDbNameFromUri(uri: string): string | null {
   }
 }
 
-function getMongoDbName(): string {
+export function getMongoDbName(): string {
   const envName = (process.env.MONGODB_DB_NAME || '').trim();
   if (VALID_IDENT_REGEX.test(envName)) {
     return envName;
@@ -57,7 +57,7 @@ function getMongoDbName(): string {
   return 'sampleTaka';
 }
 
-function getMongoCollectionName(): string {
+export function getWorkspaceCollectionName(): string {
   const envName = (process.env.MONGODB_COLLECTION_NAME || '').trim();
   return VALID_IDENT_REGEX.test(envName) ? envName : 'collection1';
 }
@@ -82,61 +82,62 @@ function getConfinedLocalFilePath(cleanId: string): string | null {
   return resolved;
 }
 
-function sanitizeValue(value: unknown, depth = 0): unknown {
-  if (depth > 8) return null;
-  if (value === null || value === undefined) return value;
-  const t = typeof value;
-  if (t === 'string' || t === 'number' || t === 'boolean') return value;
-  if (Array.isArray(value)) {
-    return value.map((item) => sanitizeValue(item, depth + 1));
-  }
-  if (t === 'object') {
-    const out: Record<string, unknown> = {};
-    for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
-      if (
-        key.startsWith('$') ||
-        key.includes('.') ||
-        key === '_id' ||
-        key === '__proto__' ||
-        key === 'constructor'
-      ) {
-        continue;
-      }
-      out[key] = sanitizeValue(val, depth + 1);
+async function ensureCollectionWithSchema(
+  db: Db,
+  name: string,
+  validator: Record<string, unknown>
+): Promise<void> {
+  const existing = await db.listCollections({ name }).toArray();
+  if (existing.length === 0) {
+    await db.createCollection(name, {
+      validator,
+      validationLevel: 'moderate',
+      validationAction: 'error',
+    });
+  } else {
+    try {
+      await db.command({
+        collMod: name,
+        validator,
+        validationLevel: 'moderate',
+        validationAction: 'error',
+      });
+    } catch (err) {
+      console.warn(
+        `Skipping collMod on ${name}:`,
+        err instanceof Error ? err.message : 'Unknown error'
+      );
     }
-    return out;
   }
-  return null;
 }
 
-export function sanitizeLedgerPayload(
-  cleanId: string,
-  payload: Record<string, unknown>,
-  preserveUpdatedAt = false
-): StoredLedgerDocument {
-  const rawTransactions = Array.isArray(payload.transactions) ? payload.transactions : [];
-  const rawParties = Array.isArray(payload.parties) ? payload.parties : [];
-  const rawAlarms = Array.isArray(payload.alarms) ? payload.alarms : [];
-  const rawSettings =
-    payload.settings && typeof payload.settings === 'object' && !Array.isArray(payload.settings)
-      ? (payload.settings as Record<string, unknown>)
-      : {};
-  const existingUpdatedAt =
-    preserveUpdatedAt && typeof payload.updatedAt === 'string' && payload.updatedAt
-      ? payload.updatedAt
-      : new Date().toISOString();
+async function ensureMongoSchemaAndIndexes(db: Db): Promise<void> {
+  if (schemaInitialized) return;
 
-  return {
-    workspaceId: cleanId,
-    transactions: sanitizeValue(rawTransactions) as unknown[],
-    parties: sanitizeValue(rawParties) as unknown[],
-    alarms: sanitizeValue(rawAlarms) as unknown[],
-    settings: sanitizeValue(rawSettings) as Record<string, unknown>,
-    updatedAt: existingUpdatedAt,
-  };
+  const workspaceCollection = getWorkspaceCollectionName();
+  await ensureCollectionWithSchema(db, workspaceCollection, buildWorkspaceCollectionValidator());
+  await ensureCollectionWithSchema(db, 'transactions', TRANSACTIONS_SCHEMA_VALIDATOR);
+  await ensureCollectionWithSchema(db, 'parties', PARTIES_SCHEMA_VALIDATOR);
+  await ensureCollectionWithSchema(db, 'alarms', ALARMS_SCHEMA_VALIDATOR);
+  await ensureCollectionWithSchema(db, 'settings', SETTINGS_SCHEMA_VALIDATOR);
+
+  await db.collection(workspaceCollection).createIndex({ workspaceId: 1 }, { unique: true });
+
+  await db.collection('transactions').createIndex({ workspaceId: 1, id: 1 }, { unique: true });
+  await db.collection('transactions').createIndex({ workspaceId: 1, date: -1 });
+
+  await db.collection('parties').createIndex({ workspaceId: 1, id: 1 }, { unique: true });
+  await db.collection('parties').createIndex({ workspaceId: 1, partyType: 1, dueDate: 1 });
+
+  await db.collection('alarms').createIndex({ workspaceId: 1, id: 1 }, { unique: true });
+  await db.collection('alarms').createIndex({ workspaceId: 1, isCompleted: 1, datetime: 1 });
+
+  await db.collection('settings').createIndex({ workspaceId: 1 }, { unique: true });
+
+  schemaInitialized = true;
 }
 
-async function getLedgersCollection(): Promise<Collection<Document> | null> {
+async function getMongoDb(): Promise<Db | null> {
   if (!isMongoConfigured()) return null;
 
   const uri = getMongoUri();
@@ -147,21 +148,86 @@ async function getLedgersCollection(): Promise<Collection<Document> | null> {
     });
     cachedClientPromise = client.connect().catch((err) => {
       cachedClientPromise = null;
-      indexInitialized = false;
+      schemaInitialized = false;
       throw err;
     });
   }
 
   const client = await cachedClientPromise;
   const db = client.db(getMongoDbName());
-  const collection = db.collection(getMongoCollectionName());
+  await ensureMongoSchemaAndIndexes(db);
+  return db;
+}
 
-  if (!indexInitialized) {
-    await collection.createIndex({ workspaceId: 1 }, { unique: true });
-    indexInitialized = true;
+async function syncNormalizedCollections(db: Db, doc: StoredLedgerDocument): Promise<void> {
+  const { workspaceId, transactions, parties, alarms, settings, updatedAt } = doc;
+
+  // 1. Settings collection (1 document per workspace)
+  await db.collection('settings').updateOne(
+    { workspaceId },
+    { $set: { workspaceId, ...settings, updatedAt } },
+    { upsert: true }
+  );
+
+  // 2. Transactions collection
+  const txCol = db.collection('transactions');
+  const txIds = transactions.map((t) => t.id);
+  if (transactions.length > 0) {
+    await txCol.bulkWrite(
+      transactions.map((t) => ({
+        updateOne: {
+          filter: { workspaceId, id: t.id },
+          update: { $set: { workspaceId, ...t, updatedAt } },
+          upsert: true,
+        },
+      }))
+    );
   }
+  await txCol.deleteMany(
+    txIds.length > 0 ? { workspaceId, id: { $nin: txIds } } : { workspaceId }
+  );
 
-  return collection;
+  // 3. Parties collection (creditors & debtors + person-wise history)
+  const partiesCol = db.collection('parties');
+  const partyIds = parties.map((p) => p.id);
+  if (parties.length > 0) {
+    await partiesCol.bulkWrite(
+      parties.map((p) => ({
+        updateOne: {
+          filter: { workspaceId, id: p.id },
+          update: { $set: { workspaceId, ...p, updatedAt } },
+          upsert: true,
+        },
+      }))
+    );
+  }
+  await partiesCol.deleteMany(
+    partyIds.length > 0 ? { workspaceId, id: { $nin: partyIds } } : { workspaceId }
+  );
+
+  // 4. Alarms collection
+  const alarmsCol = db.collection('alarms');
+  const alarmIds = alarms.map((a) => a.id);
+  if (alarms.length > 0) {
+    await alarmsCol.bulkWrite(
+      alarms.map((a) => ({
+        updateOne: {
+          filter: { workspaceId, id: a.id },
+          update: { $set: { workspaceId, ...a, updatedAt } },
+          upsert: true,
+        },
+      }))
+    );
+  }
+  await alarmsCol.deleteMany(
+    alarmIds.length > 0 ? { workspaceId, id: { $nin: alarmIds } } : { workspaceId }
+  );
+}
+
+async function getWorkspaceCollection(): Promise<Collection<Document> | null> {
+  const db = await getMongoDb();
+  if (!db) return null;
+  return db.collection(getWorkspaceCollectionName());
 }
 
 function readLocalFileLedger(cleanId: string): StoredLedgerDocument | null {
@@ -169,7 +235,7 @@ function readLocalFileLedger(cleanId: string): StoredLedgerDocument | null {
   if (!filePath || !fs.existsSync(filePath)) return null;
   const raw = fs.readFileSync(filePath, 'utf-8');
   const parsed = JSON.parse(raw) as Record<string, unknown>;
-  return sanitizeLedgerPayload(cleanId, parsed, true);
+  return normalizeLedgerDocument(cleanId, parsed, true);
 }
 
 function writeLocalFileLedger(cleanId: string, doc: StoredLedgerDocument): void {
@@ -189,16 +255,16 @@ export async function initializeDatabase(): Promise<{ backend: 'mongodb' | 'loca
   }
 
   try {
-    const col = await getLedgersCollection();
-    if (col) {
+    const db = await getMongoDb();
+    if (db) {
       console.log(
-        `Database connected: MongoDB (${getMongoDbName()}.${getMongoCollectionName()})`
+        `Database connected & schemas initialized: MongoDB (${getMongoDbName()}: ${getWorkspaceCollectionName()}, transactions, parties, alarms, settings)`
       );
       return { backend: 'mongodb' };
     }
   } catch (err) {
     console.error(
-      'MongoDB connection failed during startup; falling back to local-file store:',
+      'MongoDB initialization failed; falling back to local-file store:',
       err instanceof Error ? err.message : 'Unknown error'
     );
   }
@@ -208,33 +274,65 @@ export async function initializeDatabase(): Promise<{ backend: 'mongodb' | 'loca
 export async function checkDatabaseHealth(): Promise<{
   backend: 'mongodb' | 'local-file';
   connected: boolean;
+  database: string;
+  collections: string[];
 }> {
+  const collections = [
+    getWorkspaceCollectionName(),
+    'transactions',
+    'parties',
+    'alarms',
+    'settings',
+  ];
+
   if (!isMongoConfigured()) {
-    return { backend: 'local-file', connected: true };
+    return {
+      backend: 'local-file',
+      connected: true,
+      database: 'local-json',
+      collections: ['data/*.json'],
+    };
   }
 
   try {
-    const col = await getLedgersCollection();
-    if (!col) return { backend: 'local-file', connected: true };
-    const client = await cachedClientPromise;
-    await client?.db(getMongoDbName()).command({ ping: 1 });
-    return { backend: 'mongodb', connected: true };
+    const db = await getMongoDb();
+    if (!db) {
+      return {
+        backend: 'local-file',
+        connected: true,
+        database: 'local-json',
+        collections: ['data/*.json'],
+      };
+    }
+    await db.command({ ping: 1 });
+    return {
+      backend: 'mongodb',
+      connected: true,
+      database: getMongoDbName(),
+      collections,
+    };
   } catch {
-    return { backend: 'mongodb', connected: false };
+    return {
+      backend: 'mongodb',
+      connected: false,
+      database: getMongoDbName(),
+      collections,
+    };
   }
 }
 
 export async function readLedgerFromStore(cleanId: string): Promise<StoredLedgerDocument | null> {
   if (isMongoConfigured()) {
     try {
-      const collection = await getLedgersCollection();
-      if (collection) {
+      const db = await getMongoDb();
+      const collection = await getWorkspaceCollection();
+      if (db && collection) {
         const doc = await collection.findOne(
           { workspaceId: cleanId },
           { projection: { _id: 0 } }
         );
         if (doc) {
-          return sanitizeLedgerPayload(cleanId, doc as Record<string, unknown>, true);
+          return normalizeLedgerDocument(cleanId, doc as Record<string, unknown>, true);
         }
         const localDoc = readLocalFileLedger(cleanId);
         if (localDoc) {
@@ -243,6 +341,7 @@ export async function readLedgerFromStore(cleanId: string): Promise<StoredLedger
             { $set: localDoc },
             { upsert: true }
           );
+          await syncNormalizedCollections(db, localDoc);
           return localDoc;
         }
         return null;
@@ -262,18 +361,20 @@ export async function saveLedgerToStore(
   cleanId: string,
   payload: Record<string, unknown>
 ): Promise<{ updatedAt: string; backend: 'mongodb' | 'local-file' }> {
-  const sanitized = sanitizeLedgerPayload(cleanId, payload);
+  const normalized = normalizeLedgerDocument(cleanId, payload);
 
   if (isMongoConfigured()) {
     try {
-      const collection = await getLedgersCollection();
-      if (collection) {
+      const db = await getMongoDb();
+      const collection = await getWorkspaceCollection();
+      if (db && collection) {
         await collection.updateOne(
           { workspaceId: cleanId },
-          { $set: sanitized },
+          { $set: normalized },
           { upsert: true }
         );
-        return { updatedAt: sanitized.updatedAt, backend: 'mongodb' };
+        await syncNormalizedCollections(db, normalized);
+        return { updatedAt: normalized.updatedAt, backend: 'mongodb' };
       }
     } catch (err) {
       console.error(
@@ -283,6 +384,6 @@ export async function saveLedgerToStore(
     }
   }
 
-  writeLocalFileLedger(cleanId, sanitized);
-  return { updatedAt: sanitized.updatedAt, backend: 'local-file' };
+  writeLocalFileLedger(cleanId, normalized);
+  return { updatedAt: normalized.updatedAt, backend: 'local-file' };
 }

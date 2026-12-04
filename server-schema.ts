@@ -1,0 +1,445 @@
+export interface PartyHistoryItemDoc {
+  id: string;
+  direction: 'gave' | 'took';
+  amount: number;
+  date: string;
+  note?: string;
+  isOverBudgetOverride?: boolean;
+  createdAt: string;
+}
+
+export interface TransactionDoc {
+  id: string;
+  type: 'income' | 'expense';
+  title: string;
+  category: string;
+  amount: number;
+  date: string;
+  note?: string;
+  isOverBudgetOverride?: boolean;
+  createdAt: string;
+}
+
+export interface PartyDoc {
+  id: string;
+  partyType: 'creditor' | 'debtor';
+  name: string;
+  phone?: string;
+  totalAmount: number;
+  paidAmount: number;
+  dueDate: string;
+  note?: string;
+  alarmEnabled: boolean;
+  alarmTime?: string;
+  isSettled: boolean;
+  history: PartyHistoryItemDoc[];
+  createdAt: string;
+}
+
+export interface AlarmDoc {
+  id: string;
+  title: string;
+  description: string;
+  datetime: string;
+  category: 'creditor' | 'debtor' | 'budget' | 'custom';
+  linkedPartyId?: string;
+  soundEnabled: boolean;
+  isCompleted: boolean;
+  lastTriggeredAt?: string;
+  snoozedUntil?: string;
+}
+
+export interface BudgetSettingsDoc {
+  blockerEnabled: boolean;
+  blockerThresholdPercent: number;
+  periodEndDate: string;
+  soundEnabled: boolean;
+}
+
+export interface StoredLedgerDocument {
+  schemaVersion: number;
+  workspaceId: string;
+  transactions: TransactionDoc[];
+  parties: PartyDoc[];
+  alarms: AlarmDoc[];
+  settings: BudgetSettingsDoc;
+  updatedAt: string;
+}
+
+function asCleanString(val: unknown, fallback = '', maxLen = 500): string {
+  if (typeof val !== 'string') return fallback;
+  return val.slice(0, maxLen);
+}
+
+function asOptionalString(val: unknown, maxLen = 500): string | undefined {
+  if (typeof val !== 'string') return undefined;
+  const trimmed = val.slice(0, maxLen);
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function asFiniteNumber(val: unknown, fallback = 0, min = 0): number {
+  const num = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(min, num);
+}
+
+function asBoolean(val: unknown, fallback = false): boolean {
+  return typeof val === 'boolean' ? val : fallback;
+}
+
+function defaultTodayISO(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function normalizePartyHistory(raw: unknown): PartyHistoryItemDoc[] {
+  if (!Array.isArray(raw)) return [];
+  const items: PartyHistoryItemDoc[] = [];
+
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+    const obj = entry as Record<string, unknown>;
+    const direction = obj.direction === 'took' ? 'took' : 'gave';
+    const doc: PartyHistoryItemDoc = {
+      id: asCleanString(obj.id, `pt-${Date.now()}-${items.length}`, 80),
+      direction,
+      amount: asFiniteNumber(obj.amount, 0, 0),
+      date: asCleanString(obj.date, defaultTodayISO(), 20),
+      createdAt: asCleanString(obj.createdAt, new Date().toISOString(), 40),
+    };
+    const note = asOptionalString(obj.note, 500);
+    if (note) doc.note = note;
+    if (obj.isOverBudgetOverride === true) doc.isOverBudgetOverride = true;
+    items.push(doc);
+  }
+  return items;
+}
+
+export function normalizeLedgerDocument(
+  cleanId: string,
+  payload: Record<string, unknown>,
+  preserveUpdatedAt = false
+): StoredLedgerDocument {
+  const rawTransactions = Array.isArray(payload.transactions) ? payload.transactions : [];
+  const transactions: TransactionDoc[] = [];
+
+  for (const item of rawTransactions) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const obj = item as Record<string, unknown>;
+    const tx: TransactionDoc = {
+      id: asCleanString(obj.id, `tx-${Date.now()}-${transactions.length}`, 80),
+      type: obj.type === 'income' ? 'income' : 'expense',
+      title: asCleanString(obj.title, 'হিসাব', 200),
+      category: asCleanString(obj.category, 'অন্যান্য', 100),
+      amount: asFiniteNumber(obj.amount, 0, 0),
+      date: asCleanString(obj.date, defaultTodayISO(), 20),
+      createdAt: asCleanString(obj.createdAt, new Date().toISOString(), 40),
+    };
+    const note = asOptionalString(obj.note, 500);
+    if (note) tx.note = note;
+    if (obj.isOverBudgetOverride === true) tx.isOverBudgetOverride = true;
+    transactions.push(tx);
+  }
+
+  const rawParties = Array.isArray(payload.parties) ? payload.parties : [];
+  const parties: PartyDoc[] = [];
+
+  for (const item of rawParties) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const obj = item as Record<string, unknown>;
+    const party: PartyDoc = {
+      id: asCleanString(obj.id, `party-${Date.now()}-${parties.length}`, 80),
+      partyType: obj.partyType === 'debtor' ? 'debtor' : 'creditor',
+      name: asCleanString(obj.name, 'অজানা ব্যক্তি', 200),
+      totalAmount: asFiniteNumber(obj.totalAmount, 0, 0),
+      paidAmount: asFiniteNumber(obj.paidAmount, 0, 0),
+      dueDate: asCleanString(obj.dueDate, defaultTodayISO(), 20),
+      alarmEnabled: asBoolean(obj.alarmEnabled, false),
+      isSettled: asBoolean(obj.isSettled, false),
+      history: normalizePartyHistory(obj.history),
+      createdAt: asCleanString(obj.createdAt, new Date().toISOString(), 40),
+    };
+    const phone = asOptionalString(obj.phone, 40);
+    if (phone) party.phone = phone;
+    const note = asOptionalString(obj.note, 500);
+    if (note) party.note = note;
+    const alarmTime = asOptionalString(obj.alarmTime, 10);
+    if (alarmTime) party.alarmTime = alarmTime;
+    parties.push(party);
+  }
+
+  const rawAlarms = Array.isArray(payload.alarms) ? payload.alarms : [];
+  const alarms: AlarmDoc[] = [];
+
+  for (const item of rawAlarms) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const obj = item as Record<string, unknown>;
+    const cat =
+      obj.category === 'creditor' ||
+      obj.category === 'debtor' ||
+      obj.category === 'budget' ||
+      obj.category === 'custom'
+        ? obj.category
+        : 'custom';
+    const alarm: AlarmDoc = {
+      id: asCleanString(obj.id, `alarm-${Date.now()}-${alarms.length}`, 80),
+      title: asCleanString(obj.title, 'অ্যালার্ম', 200),
+      description: asCleanString(obj.description, '', 500),
+      datetime: asCleanString(obj.datetime, new Date().toISOString().slice(0, 16), 30),
+      category: cat,
+      soundEnabled: asBoolean(obj.soundEnabled, true),
+      isCompleted: asBoolean(obj.isCompleted, false),
+    };
+    const linkedPartyId = asOptionalString(obj.linkedPartyId, 80);
+    if (linkedPartyId) alarm.linkedPartyId = linkedPartyId;
+    const lastTriggeredAt = asOptionalString(obj.lastTriggeredAt, 40);
+    if (lastTriggeredAt) alarm.lastTriggeredAt = lastTriggeredAt;
+    const snoozedUntil = asOptionalString(obj.snoozedUntil, 40);
+    if (snoozedUntil) alarm.snoozedUntil = snoozedUntil;
+    alarms.push(alarm);
+  }
+
+  const rawSettings =
+    payload.settings && typeof payload.settings === 'object' && !Array.isArray(payload.settings)
+      ? (payload.settings as Record<string, unknown>)
+      : {};
+
+  const thresholdRaw = asFiniteNumber(rawSettings.blockerThresholdPercent, 100, 10);
+  const settings: BudgetSettingsDoc = {
+    blockerEnabled: asBoolean(rawSettings.blockerEnabled, true),
+    blockerThresholdPercent: Math.min(200, thresholdRaw),
+    periodEndDate: asCleanString(rawSettings.periodEndDate, defaultTodayISO(), 20),
+    soundEnabled: asBoolean(rawSettings.soundEnabled, true),
+  };
+
+  const updatedAt =
+    preserveUpdatedAt && typeof payload.updatedAt === 'string' && payload.updatedAt
+      ? payload.updatedAt
+      : new Date().toISOString();
+
+  return {
+    schemaVersion: 1,
+    workspaceId: cleanId,
+    transactions,
+    parties,
+    alarms,
+    settings,
+    updatedAt,
+  };
+}
+
+export function buildWorkspaceCollectionValidator(): Record<string, unknown> {
+  return {
+    $jsonSchema: {
+      bsonType: 'object',
+      required: ['workspaceId', 'transactions', 'parties', 'alarms', 'settings', 'updatedAt'],
+      properties: {
+        schemaVersion: { bsonType: 'number' },
+        workspaceId: { bsonType: 'string', minLength: 3, maxLength: 40 },
+        updatedAt: { bsonType: 'string' },
+        settings: {
+          bsonType: 'object',
+          required: ['blockerEnabled', 'blockerThresholdPercent', 'periodEndDate', 'soundEnabled'],
+          properties: {
+            blockerEnabled: { bsonType: 'bool' },
+            blockerThresholdPercent: { bsonType: 'number', minimum: 10, maximum: 200 },
+            periodEndDate: { bsonType: 'string' },
+            soundEnabled: { bsonType: 'bool' },
+          },
+        },
+        transactions: {
+          bsonType: 'array',
+          items: {
+            bsonType: 'object',
+            required: ['id', 'type', 'title', 'category', 'amount', 'date', 'createdAt'],
+            properties: {
+              id: { bsonType: 'string' },
+              type: { enum: ['income', 'expense'] },
+              title: { bsonType: 'string' },
+              category: { bsonType: 'string' },
+              amount: { bsonType: 'number', minimum: 0 },
+              date: { bsonType: 'string' },
+              note: { bsonType: 'string' },
+              isOverBudgetOverride: { bsonType: 'bool' },
+              createdAt: { bsonType: 'string' },
+            },
+          },
+        },
+        parties: {
+          bsonType: 'array',
+          items: {
+            bsonType: 'object',
+            required: [
+              'id',
+              'partyType',
+              'name',
+              'totalAmount',
+              'paidAmount',
+              'dueDate',
+              'alarmEnabled',
+              'isSettled',
+              'createdAt',
+            ],
+            properties: {
+              id: { bsonType: 'string' },
+              partyType: { enum: ['creditor', 'debtor'] },
+              name: { bsonType: 'string' },
+              phone: { bsonType: 'string' },
+              totalAmount: { bsonType: 'number', minimum: 0 },
+              paidAmount: { bsonType: 'number', minimum: 0 },
+              dueDate: { bsonType: 'string' },
+              note: { bsonType: 'string' },
+              alarmEnabled: { bsonType: 'bool' },
+              alarmTime: { bsonType: 'string' },
+              isSettled: { bsonType: 'bool' },
+              createdAt: { bsonType: 'string' },
+            },
+          },
+        },
+        alarms: {
+          bsonType: 'array',
+          items: {
+            bsonType: 'object',
+            required: ['id', 'title', 'description', 'datetime', 'category', 'soundEnabled', 'isCompleted'],
+            properties: {
+              id: { bsonType: 'string' },
+              title: { bsonType: 'string' },
+              description: { bsonType: 'string' },
+              datetime: { bsonType: 'string' },
+              category: { enum: ['creditor', 'debtor', 'budget', 'custom'] },
+              linkedPartyId: { bsonType: 'string' },
+              soundEnabled: { bsonType: 'bool' },
+              isCompleted: { bsonType: 'bool' },
+              lastTriggeredAt: { bsonType: 'string' },
+              snoozedUntil: { bsonType: 'string' },
+            },
+          },
+        },
+      },
+    },
+  };
+}
+
+export const TRANSACTIONS_SCHEMA_VALIDATOR: Record<string, unknown> = {
+  $jsonSchema: {
+    bsonType: 'object',
+    required: ['workspaceId', 'id', 'type', 'title', 'category', 'amount', 'date', 'createdAt', 'updatedAt'],
+    properties: {
+      workspaceId: { bsonType: 'string', minLength: 3, maxLength: 40 },
+      id: { bsonType: 'string' },
+      type: { enum: ['income', 'expense'] },
+      title: { bsonType: 'string' },
+      category: { bsonType: 'string' },
+      amount: { bsonType: 'number', minimum: 0 },
+      date: { bsonType: 'string' },
+      note: { bsonType: 'string' },
+      isOverBudgetOverride: { bsonType: 'bool' },
+      createdAt: { bsonType: 'string' },
+      updatedAt: { bsonType: 'string' },
+    },
+  },
+};
+
+export const PARTIES_SCHEMA_VALIDATOR: Record<string, unknown> = {
+  $jsonSchema: {
+    bsonType: 'object',
+    required: [
+      'workspaceId',
+      'id',
+      'partyType',
+      'name',
+      'totalAmount',
+      'paidAmount',
+      'dueDate',
+      'alarmEnabled',
+      'isSettled',
+      'history',
+      'createdAt',
+      'updatedAt',
+    ],
+    properties: {
+      workspaceId: { bsonType: 'string', minLength: 3, maxLength: 40 },
+      id: { bsonType: 'string' },
+      partyType: { enum: ['creditor', 'debtor'] },
+      name: { bsonType: 'string' },
+      phone: { bsonType: 'string' },
+      totalAmount: { bsonType: 'number', minimum: 0 },
+      paidAmount: { bsonType: 'number', minimum: 0 },
+      dueDate: { bsonType: 'string' },
+      note: { bsonType: 'string' },
+      alarmEnabled: { bsonType: 'bool' },
+      alarmTime: { bsonType: 'string' },
+      isSettled: { bsonType: 'bool' },
+      history: {
+        bsonType: 'array',
+        items: {
+          bsonType: 'object',
+          required: ['id', 'direction', 'amount', 'date', 'createdAt'],
+          properties: {
+            id: { bsonType: 'string' },
+            direction: { enum: ['gave', 'took'] },
+            amount: { bsonType: 'number', minimum: 0 },
+            date: { bsonType: 'string' },
+            note: { bsonType: 'string' },
+            isOverBudgetOverride: { bsonType: 'bool' },
+            createdAt: { bsonType: 'string' },
+          },
+        },
+      },
+      createdAt: { bsonType: 'string' },
+      updatedAt: { bsonType: 'string' },
+    },
+  },
+};
+
+export const ALARMS_SCHEMA_VALIDATOR: Record<string, unknown> = {
+  $jsonSchema: {
+    bsonType: 'object',
+    required: [
+      'workspaceId',
+      'id',
+      'title',
+      'description',
+      'datetime',
+      'category',
+      'soundEnabled',
+      'isCompleted',
+      'updatedAt',
+    ],
+    properties: {
+      workspaceId: { bsonType: 'string', minLength: 3, maxLength: 40 },
+      id: { bsonType: 'string' },
+      title: { bsonType: 'string' },
+      description: { bsonType: 'string' },
+      datetime: { bsonType: 'string' },
+      category: { enum: ['creditor', 'debtor', 'budget', 'custom'] },
+      linkedPartyId: { bsonType: 'string' },
+      soundEnabled: { bsonType: 'bool' },
+      isCompleted: { bsonType: 'bool' },
+      lastTriggeredAt: { bsonType: 'string' },
+      snoozedUntil: { bsonType: 'string' },
+      updatedAt: { bsonType: 'string' },
+    },
+  },
+};
+
+export const SETTINGS_SCHEMA_VALIDATOR: Record<string, unknown> = {
+  $jsonSchema: {
+    bsonType: 'object',
+    required: [
+      'workspaceId',
+      'blockerEnabled',
+      'blockerThresholdPercent',
+      'periodEndDate',
+      'soundEnabled',
+      'updatedAt',
+    ],
+    properties: {
+      workspaceId: { bsonType: 'string', minLength: 3, maxLength: 40 },
+      blockerEnabled: { bsonType: 'bool' },
+      blockerThresholdPercent: { bsonType: 'number', minimum: 10, maximum: 200 },
+      periodEndDate: { bsonType: 'string' },
+      soundEnabled: { bsonType: 'bool' },
+      updatedAt: { bsonType: 'string' },
+    },
+  },
+};
