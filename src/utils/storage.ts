@@ -1,5 +1,6 @@
 import type { LedgerState } from '../types/finance';
 import { addDaysISO, getEndOfMonthISO, getTodayISO } from './formatters';
+import { recalculatePartyFromHistory } from './partyMath';
 
 const WORKSPACE_KEY = 'hisab_sathi_workspace_id';
 const CACHE_PREFIX = 'hisab_sathi_cache_';
@@ -250,37 +251,84 @@ export function createSampleLedger(workspaceId: string): LedgerState {
   };
 }
 
+function normalizeLoadedLedger(data: LedgerState): LedgerState {
+  const normalizedParties = Array.isArray(data.parties)
+    ? data.parties.map((party) => {
+        if (party.history && party.history.length > 0) {
+          return recalculatePartyFromHistory(party, party.history);
+        }
+        return party;
+      })
+    : [];
+
+  return {
+    ...data,
+    transactions: Array.isArray(data.transactions) ? data.transactions : [],
+    parties: normalizedParties,
+    alarms: Array.isArray(data.alarms) ? data.alarms : [],
+    settings: data.settings || {
+      blockerEnabled: true,
+      blockerThresholdPercent: 100,
+      periodEndDate: getEndOfMonthISO(),
+      soundEnabled: true,
+    },
+  };
+}
+
+export async function fetchLatestLedgerFromServer(workspaceId: string): Promise<{
+  ok: boolean;
+  exists: boolean;
+  data: LedgerState | null;
+}> {
+  try {
+    const res = await fetch(`/api/ledger/${encodeURIComponent(workspaceId)}`, {
+      cache: 'no-store',
+      headers: {
+        'Cache-Control': 'no-cache',
+      },
+    });
+    if (!res.ok) {
+      return { ok: false, exists: false, data: null };
+    }
+    const json = (await res.json()) as { exists: boolean; data: LedgerState | null };
+    if (json.exists && json.data) {
+      const normalized = normalizeLoadedLedger(json.data);
+      try {
+        localStorage.setItem(`${CACHE_PREFIX}${workspaceId}`, JSON.stringify(normalized));
+      } catch {
+        // Ignore storage quota issues
+      }
+      return { ok: true, exists: true, data: normalized };
+    }
+    return { ok: true, exists: false, data: null };
+  } catch {
+    return { ok: false, exists: false, data: null };
+  }
+}
+
 export async function loadLedgerOnline(workspaceId: string): Promise<LedgerState> {
   const cachedRaw = localStorage.getItem(`${CACHE_PREFIX}${workspaceId}`);
   let cached: LedgerState | null = null;
   if (cachedRaw) {
     try {
-      cached = JSON.parse(cachedRaw) as LedgerState;
+      cached = normalizeLoadedLedger(JSON.parse(cachedRaw) as LedgerState);
     } catch {
       cached = null;
     }
   }
 
-  try {
-    const res = await fetch(`/api/ledger/${encodeURIComponent(workspaceId)}`);
-    if (res.ok) {
-      const json = (await res.json()) as { exists: boolean; data: LedgerState | null };
-      if (json.exists && json.data) {
-        localStorage.setItem(`${CACHE_PREFIX}${workspaceId}`, JSON.stringify(json.data));
-        return json.data;
-      }
-      if (!json.exists) {
-        if (cached) {
-          void saveLedgerOnline(cached);
-          return cached;
-        }
-        const initial = createEmptyLedger(workspaceId);
-        void saveLedgerOnline(initial);
-        return initial;
-      }
+  const remote = await fetchLatestLedgerFromServer(workspaceId);
+  if (remote.ok) {
+    if (remote.exists && remote.data) {
+      return remote.data;
     }
-  } catch {
-    // Fallback to cached data if offline
+    if (cached) {
+      void saveLedgerOnline(cached);
+      return cached;
+    }
+    const initial = createEmptyLedger(workspaceId);
+    void saveLedgerOnline(initial);
+    return initial;
   }
 
   if (cached) return cached;
@@ -297,11 +345,22 @@ export async function saveLedgerOnline(state: LedgerState): Promise<{ ok: boolea
   try {
     const res = await fetch(`/api/ledger/${encodeURIComponent(state.workspaceId)}`, {
       method: 'PUT',
+      cache: 'no-store',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(state),
     });
     if (!res.ok) return { ok: false };
     const json = (await res.json()) as { ok: boolean; updatedAt?: string };
+    if (json.ok && json.updatedAt) {
+      try {
+        localStorage.setItem(
+          `${CACHE_PREFIX}${state.workspaceId}`,
+          JSON.stringify({ ...state, updatedAt: json.updatedAt })
+        );
+      } catch {
+        // Ignore storage quota issues
+      }
+    }
     return json;
   } catch {
     return { ok: false };

@@ -26,6 +26,7 @@ import type {
 import {
   createEmptyLedger,
   createSampleLedger,
+  fetchLatestLedgerFromServer,
   getOrCreateWorkspaceId,
   loadLedgerOnline,
   saveLedgerOnline,
@@ -99,14 +100,22 @@ export default function App() {
   const [activeAlarmPopup, setActiveAlarmPopup] = useState<AlarmReminder | null>(null);
 
   const hasLoadedRef = useRef(false);
+  const skipNextSaveRef = useRef(false);
+  const hasQueuedSaveRef = useRef(false);
+  const isRequestInFlightRef = useRef(false);
+  const lastSyncedUpdatedAtRef = useRef<string>('');
 
   // Load ledger online on mount or workspace change
   useEffect(() => {
     let cancelled = false;
     setIsLoading(true);
     hasLoadedRef.current = false;
+    skipNextSaveRef.current = true;
+    hasQueuedSaveRef.current = false;
     loadLedgerOnline(workspaceId).then((data) => {
       if (cancelled) return;
+      lastSyncedUpdatedAtRef.current = data.updatedAt || '';
+      skipNextSaveRef.current = true;
       setLedger(data);
       setIsLoading(false);
       hasLoadedRef.current = true;
@@ -119,12 +128,87 @@ export default function App() {
   // Persist changes online whenever ledger changes after initial load
   useEffect(() => {
     if (!hasLoadedRef.current) return;
+    if (skipNextSaveRef.current) {
+      skipNextSaveRef.current = false;
+      return;
+    }
+
+    hasQueuedSaveRef.current = true;
     setIsSaving(true);
     const timer = setTimeout(() => {
-      saveLedgerOnline(ledger).finally(() => setIsSaving(false));
+      hasQueuedSaveRef.current = false;
+      isRequestInFlightRef.current = true;
+      saveLedgerOnline(ledger)
+        .then((res) => {
+          if (res.ok && res.updatedAt) {
+            lastSyncedUpdatedAtRef.current = res.updatedAt;
+          }
+        })
+        .finally(() => {
+          isRequestInFlightRef.current = false;
+          setIsSaving(false);
+        });
     }, 350);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      hasQueuedSaveRef.current = false;
+    };
   }, [ledger]);
+
+  const ledgerRef = useRef(ledger);
+  ledgerRef.current = ledger;
+
+  // Live pull from DB so entries from mobile PWA or another browser reflect with accurate calculations
+  const syncLatestFromDb = useCallback(async () => {
+    if (!hasLoadedRef.current || hasQueuedSaveRef.current || isRequestInFlightRef.current) {
+      return;
+    }
+    const remote = await fetchLatestLedgerFromServer(workspaceId);
+    if (!hasLoadedRef.current || hasQueuedSaveRef.current || isRequestInFlightRef.current) {
+      return;
+    }
+    if (remote.ok && remote.exists && remote.data) {
+      const serverUpdatedAt = remote.data.updatedAt || '';
+      if (serverUpdatedAt && serverUpdatedAt !== lastSyncedUpdatedAtRef.current) {
+        lastSyncedUpdatedAtRef.current = serverUpdatedAt;
+        skipNextSaveRef.current = true;
+        setLedger(remote.data);
+      }
+    } else if (remote.ok && !remote.exists) {
+      const saved = await saveLedgerOnline(ledgerRef.current);
+      if (saved.ok && saved.updatedAt) {
+        lastSyncedUpdatedAtRef.current = saved.updatedAt;
+      }
+    }
+  }, [workspaceId]);
+
+  useEffect(() => {
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void syncLatestFromDb();
+      }
+    };
+    const handleOnline = () => {
+      void syncLatestFromDb();
+    };
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    window.addEventListener('online', handleOnline);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void syncLatestFromDb();
+      }
+    }, 8000);
+
+    return () => {
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      window.removeEventListener('online', handleOnline);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      clearInterval(interval);
+    };
+  }, [syncLatestFromDb]);
 
   // Core live calculations
   const totalIncome = useMemo(
@@ -1229,6 +1313,7 @@ export default function App() {
         workspaceId={workspaceId}
         onClose={() => setIsSyncModalOpen(false)}
         onChangeWorkspaceId={handleChangeWorkspace}
+        onSyncNow={syncLatestFromDb}
       />
 
       <OfflineIndicator />

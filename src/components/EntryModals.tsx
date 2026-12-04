@@ -551,6 +551,7 @@ interface WorkspaceSyncModalProps {
   workspaceId: string;
   onClose: () => void;
   onChangeWorkspaceId: (newId: string) => void;
+  onSyncNow?: () => Promise<void>;
 }
 
 export const WorkspaceSyncModal: React.FC<WorkspaceSyncModalProps> = ({
@@ -558,9 +559,11 @@ export const WorkspaceSyncModal: React.FC<WorkspaceSyncModalProps> = ({
   workspaceId,
   onClose,
   onChangeWorkspaceId,
+  onSyncNow,
 }) => {
   const [inputCode, setInputCode] = useState(workspaceId);
   const [copied, setCopied] = useState(false);
+  const [isSyncingNow, setIsSyncingNow] = useState(false);
 
   useEffect(() => {
     if (isOpen) setInputCode(workspaceId);
@@ -638,6 +641,24 @@ export const WorkspaceSyncModal: React.FC<WorkspaceSyncModalProps> = ({
             <p className="text-[11px] text-emerald-800 leading-relaxed">
               এই লিংক বা আইডি অন্য মোবাইলে খুললে আপনার সব হিসাব অনলাইনে পেয়ে যাবেন।
             </p>
+            {onSyncNow && (
+              <button
+                type="button"
+                disabled={isSyncingNow}
+                onClick={async () => {
+                  setIsSyncingNow(true);
+                  try {
+                    await onSyncNow();
+                  } finally {
+                    setIsSyncingNow(false);
+                  }
+                }}
+                className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white border border-emerald-300 text-emerald-800 text-xs font-semibold px-3 py-1.5 hover:bg-emerald-100/70 disabled:opacity-60 transition-colors"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isSyncingNow ? 'animate-spin' : ''}`} />
+                {isSyncingNow ? 'ডেটাবেস থেকে আপডেট হচ্ছে...' : 'এখনই ডেটাবেস থেকে সিঙ্ক করুন'}
+              </button>
+            )}
           </div>
 
           <form onSubmit={handleSwitch} className="space-y-2.5">

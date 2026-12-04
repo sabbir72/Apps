@@ -56,6 +56,15 @@ export interface BudgetSettingsDoc {
   soundEnabled: boolean;
 }
 
+export interface LedgerSummaryDoc {
+  totalIncome: number;
+  cashExpense: number;
+  totalPayable: number;
+  totalExpense: number;
+  totalReceivable: number;
+  remainingBalance: number;
+}
+
 export interface StoredLedgerDocument {
   schemaVersion: number;
   workspaceId: string;
@@ -63,6 +72,7 @@ export interface StoredLedgerDocument {
   parties: PartyDoc[];
   alarms: AlarmDoc[];
   settings: BudgetSettingsDoc;
+  summary: LedgerSummaryDoc;
   updatedAt: string;
 }
 
@@ -146,16 +156,48 @@ export function normalizeLedgerDocument(
   for (const item of rawParties) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
     const obj = item as Record<string, unknown>;
+    const rawHistory = normalizePartyHistory(obj.history);
+    let partyType: 'creditor' | 'debtor' = obj.partyType === 'debtor' ? 'debtor' : 'creditor';
+    let totalAmount = asFiniteNumber(obj.totalAmount, 0, 0);
+    let paidAmount = asFiniteNumber(obj.paidAmount, 0, 0);
+    let isSettled = asBoolean(obj.isSettled, paidAmount >= totalAmount);
+
+    if (rawHistory.length > 0) {
+      const totalGave = rawHistory
+        .filter((h) => h.direction === 'gave')
+        .reduce((sum, h) => sum + h.amount, 0);
+      const totalTook = rawHistory
+        .filter((h) => h.direction === 'took')
+        .reduce((sum, h) => sum + h.amount, 0);
+      const net = totalGave - totalTook;
+      if (net > 0) {
+        partyType = 'debtor';
+        totalAmount = totalGave;
+        paidAmount = totalTook;
+        isSettled = false;
+      } else if (net < 0) {
+        partyType = 'creditor';
+        totalAmount = totalTook;
+        paidAmount = totalGave;
+        isSettled = false;
+      } else {
+        const settledTotal = Math.max(totalGave, totalTook);
+        totalAmount = settledTotal;
+        paidAmount = settledTotal;
+        isSettled = true;
+      }
+    }
+
     const party: PartyDoc = {
       id: asCleanString(obj.id, `party-${Date.now()}-${parties.length}`, 80),
-      partyType: obj.partyType === 'debtor' ? 'debtor' : 'creditor',
+      partyType,
       name: asCleanString(obj.name, 'অজানা ব্যক্তি', 200),
-      totalAmount: asFiniteNumber(obj.totalAmount, 0, 0),
-      paidAmount: asFiniteNumber(obj.paidAmount, 0, 0),
+      totalAmount,
+      paidAmount,
       dueDate: asCleanString(obj.dueDate, defaultTodayISO(), 20),
       alarmEnabled: asBoolean(obj.alarmEnabled, false),
-      isSettled: asBoolean(obj.isSettled, false),
-      history: normalizePartyHistory(obj.history),
+      isSettled,
+      history: rawHistory,
       createdAt: asCleanString(obj.createdAt, new Date().toISOString(), 40),
     };
     const phone = asOptionalString(obj.phone, 40);
@@ -216,6 +258,21 @@ export function normalizeLedgerDocument(
       ? payload.updatedAt
       : new Date().toISOString();
 
+  const totalIncome = transactions
+    .filter((t) => t.type === 'income')
+    .reduce((sum, t) => sum + t.amount, 0);
+  const cashExpense = transactions
+    .filter((t) => t.type === 'expense')
+    .reduce((sum, t) => sum + t.amount, 0);
+  const totalPayable = parties
+    .filter((p) => p.partyType === 'creditor' && !p.isSettled)
+    .reduce((sum, p) => sum + Math.max(0, p.totalAmount - p.paidAmount), 0);
+  const totalExpense = cashExpense + totalPayable;
+  const totalReceivable = parties
+    .filter((p) => p.partyType === 'debtor' && !p.isSettled)
+    .reduce((sum, p) => sum + Math.max(0, p.totalAmount - p.paidAmount), 0);
+  const remainingBalance = totalIncome - totalExpense;
+
   return {
     schemaVersion: 1,
     workspaceId: cleanId,
@@ -223,6 +280,14 @@ export function normalizeLedgerDocument(
     parties,
     alarms,
     settings,
+    summary: {
+      totalIncome,
+      cashExpense,
+      totalPayable,
+      totalExpense,
+      totalReceivable,
+      remainingBalance,
+    },
     updatedAt,
   };
 }
@@ -237,6 +302,17 @@ export function buildWorkspaceCollectionValidator(): Record<string, unknown> {
         schemaVersion: { bsonType: 'number' },
         workspaceId: { bsonType: 'string', minLength: 3, maxLength: 40 },
         updatedAt: { bsonType: 'string' },
+        summary: {
+          bsonType: 'object',
+          properties: {
+            totalIncome: { bsonType: 'number' },
+            cashExpense: { bsonType: 'number' },
+            totalPayable: { bsonType: 'number' },
+            totalExpense: { bsonType: 'number' },
+            totalReceivable: { bsonType: 'number' },
+            remainingBalance: { bsonType: 'number' },
+          },
+        },
         settings: {
           bsonType: 'object',
           required: ['blockerEnabled', 'blockerThresholdPercent', 'periodEndDate', 'soundEnabled'],
