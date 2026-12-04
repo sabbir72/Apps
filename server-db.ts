@@ -14,17 +14,16 @@ import {
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const DATA_DIR = path.resolve(__dirname, 'data');
-
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-}
+const IS_VERCEL = Boolean(process.env.VERCEL);
+const DATA_DIR = IS_VERCEL ? path.resolve('/tmp', 'takalog-data') : path.resolve(__dirname, 'data');
 
 const VALID_ID_REGEX = /^[a-zA-Z0-9_-]{3,40}$/;
 const VALID_IDENT_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
 
-let cachedClientPromise: Promise<MongoClient> | null = null;
-let schemaInitialized = false;
+const globalForMongo = globalThis as unknown as {
+  __takalogMongoClientPromise?: Promise<MongoClient> | null;
+  __takalogSchemaInitPromise?: Promise<void> | null;
+};
 
 function getMongoUri(): string {
   return (process.env.MONGODB_URI || '').trim();
@@ -74,6 +73,12 @@ export function validateWorkspaceId(rawId: unknown): string | null {
   return trimmed;
 }
 
+function ensureLocalDataDir(): void {
+  if (!fs.existsSync(DATA_DIR)) {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+  }
+}
+
 function getConfinedLocalFilePath(cleanId: string): string | null {
   const resolved = path.resolve(DATA_DIR, `${cleanId}.json`);
   if (!resolved.startsWith(DATA_DIR + path.sep)) {
@@ -112,48 +117,53 @@ async function ensureCollectionWithSchema(
 }
 
 async function ensureMongoSchemaAndIndexes(db: Db): Promise<void> {
-  if (schemaInitialized) return;
+  if (!globalForMongo.__takalogSchemaInitPromise) {
+    globalForMongo.__takalogSchemaInitPromise = (async () => {
+      const workspaceCollection = getWorkspaceCollectionName();
+      await ensureCollectionWithSchema(db, workspaceCollection, buildWorkspaceCollectionValidator());
+      await ensureCollectionWithSchema(db, 'transactions', TRANSACTIONS_SCHEMA_VALIDATOR);
+      await ensureCollectionWithSchema(db, 'parties', PARTIES_SCHEMA_VALIDATOR);
+      await ensureCollectionWithSchema(db, 'alarms', ALARMS_SCHEMA_VALIDATOR);
+      await ensureCollectionWithSchema(db, 'settings', SETTINGS_SCHEMA_VALIDATOR);
 
-  const workspaceCollection = getWorkspaceCollectionName();
-  await ensureCollectionWithSchema(db, workspaceCollection, buildWorkspaceCollectionValidator());
-  await ensureCollectionWithSchema(db, 'transactions', TRANSACTIONS_SCHEMA_VALIDATOR);
-  await ensureCollectionWithSchema(db, 'parties', PARTIES_SCHEMA_VALIDATOR);
-  await ensureCollectionWithSchema(db, 'alarms', ALARMS_SCHEMA_VALIDATOR);
-  await ensureCollectionWithSchema(db, 'settings', SETTINGS_SCHEMA_VALIDATOR);
+      await db.collection(workspaceCollection).createIndex({ workspaceId: 1 }, { unique: true });
 
-  await db.collection(workspaceCollection).createIndex({ workspaceId: 1 }, { unique: true });
+      await db.collection('transactions').createIndex({ workspaceId: 1, id: 1 }, { unique: true });
+      await db.collection('transactions').createIndex({ workspaceId: 1, date: -1 });
 
-  await db.collection('transactions').createIndex({ workspaceId: 1, id: 1 }, { unique: true });
-  await db.collection('transactions').createIndex({ workspaceId: 1, date: -1 });
+      await db.collection('parties').createIndex({ workspaceId: 1, id: 1 }, { unique: true });
+      await db.collection('parties').createIndex({ workspaceId: 1, partyType: 1, dueDate: 1 });
 
-  await db.collection('parties').createIndex({ workspaceId: 1, id: 1 }, { unique: true });
-  await db.collection('parties').createIndex({ workspaceId: 1, partyType: 1, dueDate: 1 });
+      await db.collection('alarms').createIndex({ workspaceId: 1, id: 1 }, { unique: true });
+      await db.collection('alarms').createIndex({ workspaceId: 1, isCompleted: 1, datetime: 1 });
 
-  await db.collection('alarms').createIndex({ workspaceId: 1, id: 1 }, { unique: true });
-  await db.collection('alarms').createIndex({ workspaceId: 1, isCompleted: 1, datetime: 1 });
+      await db.collection('settings').createIndex({ workspaceId: 1 }, { unique: true });
+    })().catch((err) => {
+      globalForMongo.__takalogSchemaInitPromise = null;
+      throw err;
+    });
+  }
 
-  await db.collection('settings').createIndex({ workspaceId: 1 }, { unique: true });
-
-  schemaInitialized = true;
+  await globalForMongo.__takalogSchemaInitPromise;
 }
 
 async function getMongoDb(): Promise<Db | null> {
   if (!isMongoConfigured()) return null;
 
   const uri = getMongoUri();
-  if (!cachedClientPromise) {
+  if (!globalForMongo.__takalogMongoClientPromise) {
     const client = new MongoClient(uri, {
-      serverSelectionTimeoutMS: 5000,
+      serverSelectionTimeoutMS: 8000,
       maxPoolSize: 10,
     });
-    cachedClientPromise = client.connect().catch((err) => {
-      cachedClientPromise = null;
-      schemaInitialized = false;
+    globalForMongo.__takalogMongoClientPromise = client.connect().catch((err) => {
+      globalForMongo.__takalogMongoClientPromise = null;
+      globalForMongo.__takalogSchemaInitPromise = null;
       throw err;
     });
   }
 
-  const client = await cachedClientPromise;
+  const client = await globalForMongo.__takalogMongoClientPromise;
   const db = client.db(getMongoDbName());
   await ensureMongoSchemaAndIndexes(db);
   return db;
@@ -162,14 +172,12 @@ async function getMongoDb(): Promise<Db | null> {
 async function syncNormalizedCollections(db: Db, doc: StoredLedgerDocument): Promise<void> {
   const { workspaceId, transactions, parties, alarms, settings, updatedAt } = doc;
 
-  // 1. Settings collection (1 document per workspace)
   await db.collection('settings').updateOne(
     { workspaceId },
     { $set: { workspaceId, ...settings, updatedAt } },
     { upsert: true }
   );
 
-  // 2. Transactions collection
   const txCol = db.collection('transactions');
   const txIds = transactions.map((t) => t.id);
   if (transactions.length > 0) {
@@ -187,7 +195,6 @@ async function syncNormalizedCollections(db: Db, doc: StoredLedgerDocument): Pro
     txIds.length > 0 ? { workspaceId, id: { $nin: txIds } } : { workspaceId }
   );
 
-  // 3. Parties collection (creditors & debtors + person-wise history)
   const partiesCol = db.collection('parties');
   const partyIds = parties.map((p) => p.id);
   if (parties.length > 0) {
@@ -205,7 +212,6 @@ async function syncNormalizedCollections(db: Db, doc: StoredLedgerDocument): Pro
     partyIds.length > 0 ? { workspaceId, id: { $nin: partyIds } } : { workspaceId }
   );
 
-  // 4. Alarms collection
   const alarmsCol = db.collection('alarms');
   const alarmIds = alarms.map((a) => a.id);
   if (alarms.length > 0) {
@@ -231,6 +237,7 @@ async function getWorkspaceCollection(): Promise<Collection<Document> | null> {
 }
 
 function readLocalFileLedger(cleanId: string): StoredLedgerDocument | null {
+  if (IS_VERCEL) return null;
   const filePath = getConfinedLocalFilePath(cleanId);
   if (!filePath || !fs.existsSync(filePath)) return null;
   const raw = fs.readFileSync(filePath, 'utf-8');
@@ -239,6 +246,7 @@ function readLocalFileLedger(cleanId: string): StoredLedgerDocument | null {
 }
 
 function writeLocalFileLedger(cleanId: string, doc: StoredLedgerDocument): void {
+  ensureLocalDataDir();
   const filePath = getConfinedLocalFilePath(cleanId);
   if (!filePath) {
     throw new Error('Invalid local ledger file path');
@@ -272,10 +280,13 @@ export async function initializeDatabase(): Promise<{ backend: 'mongodb' | 'loca
 }
 
 export async function checkDatabaseHealth(): Promise<{
-  backend: 'mongodb' | 'local-file';
+  backend: 'mongodb' | 'local-file' | 'unconfigured';
   connected: boolean;
+  mongoConfigured: boolean;
+  environment: 'vercel' | 'node';
   database: string;
   collections: string[];
+  error?: string;
 }> {
   const collections = [
     getWorkspaceCollectionName(),
@@ -286,9 +297,22 @@ export async function checkDatabaseHealth(): Promise<{
   ];
 
   if (!isMongoConfigured()) {
+    if (IS_VERCEL) {
+      return {
+        backend: 'unconfigured',
+        connected: false,
+        mongoConfigured: false,
+        environment: 'vercel',
+        database: getMongoDbName(),
+        collections,
+        error: 'MONGODB_URI environment variable is missing in Vercel Project Settings',
+      };
+    }
     return {
       backend: 'local-file',
       connected: true,
+      mongoConfigured: false,
+      environment: 'node',
       database: 'local-json',
       collections: ['data/*.json'],
     };
@@ -298,30 +322,41 @@ export async function checkDatabaseHealth(): Promise<{
     const db = await getMongoDb();
     if (!db) {
       return {
-        backend: 'local-file',
-        connected: true,
-        database: 'local-json',
-        collections: ['data/*.json'],
+        backend: 'unconfigured',
+        connected: false,
+        mongoConfigured: false,
+        environment: IS_VERCEL ? 'vercel' : 'node',
+        database: getMongoDbName(),
+        collections,
       };
     }
     await db.command({ ping: 1 });
     return {
       backend: 'mongodb',
       connected: true,
+      mongoConfigured: true,
+      environment: IS_VERCEL ? 'vercel' : 'node',
       database: getMongoDbName(),
       collections,
     };
-  } catch {
+  } catch (err) {
     return {
       backend: 'mongodb',
       connected: false,
+      mongoConfigured: true,
+      environment: IS_VERCEL ? 'vercel' : 'node',
       database: getMongoDbName(),
       collections,
+      error: err instanceof Error ? err.message : 'MongoDB connection failed',
     };
   }
 }
 
 export async function readLedgerFromStore(cleanId: string): Promise<StoredLedgerDocument | null> {
+  if (IS_VERCEL && !isMongoConfigured()) {
+    throw new Error('MONGODB_URI is not configured in Vercel environment variables');
+  }
+
   if (isMongoConfigured()) {
     try {
       const db = await getMongoDb();
@@ -347,6 +382,9 @@ export async function readLedgerFromStore(cleanId: string): Promise<StoredLedger
         return null;
       }
     } catch (err) {
+      if (IS_VERCEL) {
+        throw err;
+      }
       console.error(
         'MongoDB read failed, using local fallback:',
         err instanceof Error ? err.message : 'Unknown error'
@@ -361,6 +399,10 @@ export async function saveLedgerToStore(
   cleanId: string,
   payload: Record<string, unknown>
 ): Promise<{ updatedAt: string; backend: 'mongodb' | 'local-file' }> {
+  if (IS_VERCEL && !isMongoConfigured()) {
+    throw new Error('MONGODB_URI is not configured in Vercel environment variables');
+  }
+
   const normalized = normalizeLedgerDocument(cleanId, payload);
 
   if (isMongoConfigured()) {
@@ -377,6 +419,9 @@ export async function saveLedgerToStore(
         return { updatedAt: normalized.updatedAt, backend: 'mongodb' };
       }
     } catch (err) {
+      if (IS_VERCEL) {
+        throw err;
+      }
       console.error(
         'MongoDB write failed, saving to local fallback:',
         err instanceof Error ? err.message : 'Unknown error'

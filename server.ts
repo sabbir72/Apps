@@ -28,8 +28,11 @@ async function startServer() {
     res.json({
       ok: db.connected,
       backend: db.backend,
+      mongoConfigured: db.mongoConfigured,
+      environment: db.environment,
       database: db.database,
       collections: db.collections,
+      ...(db.error ? { error: db.error } : {}),
       timestamp: new Date().toISOString(),
     });
   });

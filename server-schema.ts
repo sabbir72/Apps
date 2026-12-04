@@ -233,6 +233,7 @@ export function buildWorkspaceCollectionValidator(): Record<string, unknown> {
       bsonType: 'object',
       required: ['workspaceId', 'transactions', 'parties', 'alarms', 'settings', 'updatedAt'],
       properties: {
+        _id: { bsonType: 'objectId' },
         schemaVersion: { bsonType: 'number' },
         workspaceId: { bsonType: 'string', minLength: 3, maxLength: 40 },
         updatedAt: { bsonType: 'string' },
@@ -291,6 +292,22 @@ export function buildWorkspaceCollectionValidator(): Record<string, unknown> {
               alarmEnabled: { bsonType: 'bool' },
               alarmTime: { bsonType: 'string' },
               isSettled: { bsonType: 'bool' },
+              history: {
+                bsonType: 'array',
+                items: {
+                  bsonType: 'object',
+                  required: ['id', 'direction', 'amount', 'date', 'createdAt'],
+                  properties: {
+                    id: { bsonType: 'string' },
+                    direction: { enum: ['gave', 'took'] },
+                    amount: { bsonType: 'number', minimum: 0 },
+                    date: { bsonType: 'string' },
+                    note: { bsonType: 'string' },
+                    isOverBudgetOverride: { bsonType: 'bool' },
+                    createdAt: { bsonType: 'string' },
+                  },
+                },
+              },
               createdAt: { bsonType: 'string' },
             },
           },
@@ -324,6 +341,7 @@ export const TRANSACTIONS_SCHEMA_VALIDATOR: Record<string, unknown> = {
     bsonType: 'object',
     required: ['workspaceId', 'id', 'type', 'title', 'category', 'amount', 'date', 'createdAt', 'updatedAt'],
     properties: {
+      _id: { bsonType: 'objectId' },
       workspaceId: { bsonType: 'string', minLength: 3, maxLength: 40 },
       id: { bsonType: 'string' },
       type: { enum: ['income', 'expense'] },
@@ -357,6 +375,7 @@ export const PARTIES_SCHEMA_VALIDATOR: Record<string, unknown> = {
       'updatedAt',
     ],
     properties: {
+      _id: { bsonType: 'objectId' },
       workspaceId: { bsonType: 'string', minLength: 3, maxLength: 40 },
       id: { bsonType: 'string' },
       partyType: { enum: ['creditor', 'debtor'] },
@@ -406,6 +425,7 @@ export const ALARMS_SCHEMA_VALIDATOR: Record<string, unknown> = {
       'updatedAt',
     ],
     properties: {
+      _id: { bsonType: 'objectId' },
       workspaceId: { bsonType: 'string', minLength: 3, maxLength: 40 },
       id: { bsonType: 'string' },
       title: { bsonType: 'string' },
@@ -434,6 +454,7 @@ export const SETTINGS_SCHEMA_VALIDATOR: Record<string, unknown> = {
       'updatedAt',
     ],
     properties: {
+      _id: { bsonType: 'objectId' },
       workspaceId: { bsonType: 'string', minLength: 3, maxLength: 40 },
       blockerEnabled: { bsonType: 'bool' },
       blockerThresholdPercent: { bsonType: 'number', minimum: 10, maximum: 200 },
