@@ -1,23 +1,19 @@
+import 'dotenv/config';
 import express from 'express';
-import fs from 'fs';
+import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
+import {
+  checkDatabaseHealth,
+  initializeDatabase,
+  readLedgerFromStore,
+  saveLedgerToStore,
+  validateWorkspaceId,
+} from './server-db.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const DATA_DIR = path.resolve(__dirname, 'data');
-
-if (!fs.existsSync(DATA_DIR)) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-}
-
-const VALID_ID_REGEX = /^[a-zA-Z0-9_-]{3,40}$/;
-
-function getLedgerPath(id: string): string | null {
-  if (!VALID_ID_REGEX.test(id)) return null;
-  return path.join(DATA_DIR, `${id}.json`);
-}
 
 async function startServer() {
   const app = express();
@@ -25,34 +21,40 @@ async function startServer() {
 
   app.use(express.json({ limit: '2mb' }));
 
-  app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, timestamp: new Date().toISOString() });
+  await initializeDatabase();
+
+  app.get('/api/health', async (_req, res) => {
+    const db = await checkDatabaseHealth();
+    res.json({
+      ok: db.connected,
+      backend: db.backend,
+      timestamp: new Date().toISOString(),
+    });
   });
 
-  app.get('/api/ledger/:id', (req, res) => {
-    const filePath = getLedgerPath(req.params.id);
-    if (!filePath) {
+  app.get('/api/ledger/:id', async (req, res) => {
+    const cleanId = validateWorkspaceId(req.params.id);
+    if (!cleanId) {
       res.status(400).json({ error: 'অবৈধ হিসাব আইডি (Invalid workspace ID)' });
       return;
     }
 
     try {
-      if (!fs.existsSync(filePath)) {
+      const data = await readLedgerFromStore(cleanId);
+      if (!data) {
         res.json({ exists: false, data: null });
         return;
       }
-      const raw = fs.readFileSync(filePath, 'utf-8');
-      const parsed = JSON.parse(raw);
-      res.json({ exists: true, data: parsed });
+      res.json({ exists: true, data });
     } catch (err) {
-      console.error('Failed to read ledger:', err);
+      console.error('Failed to read ledger:', err instanceof Error ? err.message : 'Unknown error');
       res.status(500).json({ error: 'ডেটা লোড করতে সমস্যা হয়েছে' });
     }
   });
 
-  app.put('/api/ledger/:id', (req, res) => {
-    const filePath = getLedgerPath(req.params.id);
-    if (!filePath) {
+  app.put('/api/ledger/:id', async (req, res) => {
+    const cleanId = validateWorkspaceId(req.params.id);
+    if (!cleanId) {
       res.status(400).json({ error: 'অবৈধ হিসাব আইডি (Invalid workspace ID)' });
       return;
     }
@@ -64,23 +66,23 @@ async function startServer() {
     }
 
     try {
-      const toSave = {
-        ...payload,
-        updatedAt: new Date().toISOString(),
-      };
-      const tmpPath = `${filePath}.tmp`;
-      fs.writeFileSync(tmpPath, JSON.stringify(toSave, null, 2), 'utf-8');
-      fs.renameSync(tmpPath, filePath);
-      res.json({ ok: true, updatedAt: toSave.updatedAt });
+      const result = await saveLedgerToStore(cleanId, payload as Record<string, unknown>);
+      res.json({ ok: true, updatedAt: result.updatedAt });
     } catch (err) {
-      console.error('Failed to save ledger:', err);
+      console.error('Failed to save ledger:', err instanceof Error ? err.message : 'Unknown error');
       res.status(500).json({ error: 'ডেটা সংরক্ষণ করতে সমস্যা হয়েছে' });
     }
   });
 
+  const httpServer = http.createServer(app);
+
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
-      server: { middlewareMode: true },
+      server: {
+        middlewareMode: true,
+        allowedHosts: true,
+        ws: { server: httpServer },
+      },
       appType: 'spa',
     });
     app.use(vite.middlewares);
@@ -92,12 +94,12 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Server running on http://0.0.0.0:${PORT}`);
   });
 }
 
 startServer().catch((err) => {
-  console.error('Failed to start server:', err);
+  console.error('Failed to start server:', err instanceof Error ? err.message : 'Unknown error');
   process.exit(1);
 });
