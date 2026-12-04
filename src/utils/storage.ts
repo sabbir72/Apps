@@ -269,6 +269,10 @@ export async function loadLedgerOnline(workspaceId: string): Promise<LedgerState
         localStorage.setItem(`${CACHE_PREFIX}${workspaceId}`, JSON.stringify(json.data));
         return json.data;
       }
+      if (!json.exists && cached) {
+        void saveLedgerOnline(cached);
+        return cached;
+      }
     }
   } catch {
     // Fallback to cached data if offline

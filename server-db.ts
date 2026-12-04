@@ -12,6 +12,7 @@ if (!fs.existsSync(DATA_DIR)) {
 }
 
 const VALID_ID_REGEX = /^[a-zA-Z0-9_-]{3,40}$/;
+const VALID_IDENT_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
 
 export interface StoredLedgerDocument {
   workspaceId: string;
@@ -29,9 +30,36 @@ function getMongoUri(): string {
   return (process.env.MONGODB_URI || '').trim();
 }
 
+function extractDbNameFromUri(uri: string): string | null {
+  try {
+    const withoutQuery = uri.split('?')[0];
+    const schemeIdx = withoutQuery.indexOf('://');
+    if (schemeIdx === -1) return null;
+    const afterScheme = withoutQuery.slice(schemeIdx + 3);
+    const slashIdx = afterScheme.indexOf('/');
+    if (slashIdx === -1) return null;
+    const candidate = decodeURIComponent(afterScheme.slice(slashIdx + 1)).trim();
+    return VALID_IDENT_REGEX.test(candidate) ? candidate : null;
+  } catch {
+    return null;
+  }
+}
+
 function getMongoDbName(): string {
-  const raw = (process.env.MONGODB_DB_NAME || 'takalog').trim();
-  return /^[a-zA-Z0-9_-]{1,40}$/.test(raw) ? raw : 'takalog';
+  const envName = (process.env.MONGODB_DB_NAME || '').trim();
+  if (VALID_IDENT_REGEX.test(envName)) {
+    return envName;
+  }
+  const uriName = extractDbNameFromUri(getMongoUri());
+  if (uriName) {
+    return uriName;
+  }
+  return 'sampleTaka';
+}
+
+function getMongoCollectionName(): string {
+  const envName = (process.env.MONGODB_COLLECTION_NAME || '').trim();
+  return VALID_IDENT_REGEX.test(envName) ? envName : 'collection1';
 }
 
 export function isMongoConfigured(): boolean {
@@ -65,8 +93,13 @@ function sanitizeValue(value: unknown, depth = 0): unknown {
   if (t === 'object') {
     const out: Record<string, unknown> = {};
     for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
-      // Block MongoDB operator/dot keys to prevent NoSQL operator injection
-      if (key.startsWith('$') || key.includes('.') || key === '_id' || key === '__proto__' || key === 'constructor') {
+      if (
+        key.startsWith('$') ||
+        key.includes('.') ||
+        key === '_id' ||
+        key === '__proto__' ||
+        key === 'constructor'
+      ) {
         continue;
       }
       out[key] = sanitizeValue(val, depth + 1);
@@ -114,13 +147,14 @@ async function getLedgersCollection(): Promise<Collection<Document> | null> {
     });
     cachedClientPromise = client.connect().catch((err) => {
       cachedClientPromise = null;
+      indexInitialized = false;
       throw err;
     });
   }
 
   const client = await cachedClientPromise;
   const db = client.db(getMongoDbName());
-  const collection = db.collection('ledgers');
+  const collection = db.collection(getMongoCollectionName());
 
   if (!indexInitialized) {
     await collection.createIndex({ workspaceId: 1 }, { unique: true });
@@ -157,7 +191,9 @@ export async function initializeDatabase(): Promise<{ backend: 'mongodb' | 'loca
   try {
     const col = await getLedgersCollection();
     if (col) {
-      console.log(`Database connected: MongoDB (${getMongoDbName()})`);
+      console.log(
+        `Database connected: MongoDB (${getMongoDbName()}.${getMongoCollectionName()})`
+      );
       return { backend: 'mongodb' };
     }
   } catch (err) {
@@ -200,7 +236,6 @@ export async function readLedgerFromStore(cleanId: string): Promise<StoredLedger
         if (doc) {
           return sanitizeLedgerPayload(cleanId, doc as Record<string, unknown>, true);
         }
-        // Migrate existing local JSON ledger into MongoDB seamlessly on first read
         const localDoc = readLocalFileLedger(cleanId);
         if (localDoc) {
           await collection.updateOne(
