@@ -398,7 +398,7 @@ async function ensureMongoSchemaAndIndexes(db: Db): Promise<void> {
   await globalForMongo.__takalogSchemaInitPromise;
 }
 
-async function getMongoDb(): Promise<Db | null> {
+export async function getMongoDb(): Promise<Db | null> {
   const resolved = resolveMongoEnv();
   if (!resolved.normalizedUri) return null;
 

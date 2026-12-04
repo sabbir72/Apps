@@ -10,8 +10,8 @@ import {
   initializeDatabase,
   readLedgerFromStore,
   saveLedgerToStore,
-  validateWorkspaceId,
 } from './server-db.ts';
+import { getAuthenticatedUser, handleAuthAction } from './server-auth.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -27,6 +27,24 @@ async function startServer() {
   });
 
   await initializeDatabase();
+
+  app.all('/api/auth/:action', async (req, res) => {
+    await handleAuthAction(req, res, req.params.action);
+  });
+
+  const requireUserId = async (req: express.Request, res: express.Response) => {
+    try {
+      const user = await getAuthenticatedUser(req);
+      if (!user) {
+        res.status(401).json({ error: 'হিসাব দেখতে লগইন করুন।' });
+        return null;
+      }
+      return user.id;
+    } catch {
+      res.status(503).json({ error: 'Authentication service সাময়িকভাবে পাওয়া যাচ্ছে না।' });
+      return null;
+    }
+  };
 
   app.get('/api/health', async (_req, res) => {
     const db = await checkDatabaseHealth();
@@ -46,11 +64,8 @@ async function startServer() {
   });
 
   app.get('/api/ledger/:id', async (req, res) => {
-    const cleanId = validateWorkspaceId(req.params.id);
-    if (!cleanId) {
-      res.status(400).json({ error: 'অবৈধ হিসাব আইডি (Invalid workspace ID)' });
-      return;
-    }
+    const cleanId = await requireUserId(req, res);
+    if (!cleanId) return;
 
     try {
       const data = await readLedgerFromStore(cleanId);
@@ -71,11 +86,8 @@ async function startServer() {
   });
 
   app.put('/api/ledger/:id', async (req, res) => {
-    const cleanId = validateWorkspaceId(req.params.id);
-    if (!cleanId) {
-      res.status(400).json({ error: 'অবৈধ হিসাব আইডি (Invalid workspace ID)' });
-      return;
-    }
+    const cleanId = await requireUserId(req, res);
+    if (!cleanId) return;
 
     const payload = req.body;
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {

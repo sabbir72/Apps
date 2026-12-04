@@ -2,11 +2,7 @@ import React, { useState } from 'react';
 import { Check, Copy, Download, ExternalLink, Share, Smartphone, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
-interface PWAInstallButtonProps {
-  workspaceId?: string;
-}
-
-export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ workspaceId }) => {
+export const PWAInstallButton: React.FC = () => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuideModal, setShowGuideModal] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -15,12 +11,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ workspaceId 
     return null;
   }
 
-  const directAppUrl =
-    typeof window !== 'undefined'
-      ? workspaceId
-        ? `${window.location.origin}/?id=${encodeURIComponent(workspaceId)}`
-        : window.location.origin
-      : '';
+  const directAppUrl = typeof window !== 'undefined' ? window.location.origin : '';
 
   const handleClick = async () => {
     if (isInstallable) {

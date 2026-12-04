@@ -5,7 +5,9 @@ import {
   Calculator,
   Cloud,
   LayoutDashboard,
+  LogOut,
   Plus,
+  RefreshCw,
   ReceiptText,
   Users,
 } from 'lucide-react';
@@ -26,10 +28,8 @@ import type {
 import {
   createEmptyLedger,
   fetchLatestLedgerFromServer,
-  getOrCreateWorkspaceId,
   loadLedgerOnline,
   saveLedgerOnline,
-  setActiveWorkspaceId,
 } from './utils/storage';
 import {
   addMinutesToLocalDateTime,
@@ -58,8 +58,8 @@ import {
   PartyModal,
   SettlePartyModal,
   TransactionModal,
-  WorkspaceSyncModal,
 } from './components/EntryModals';
+import { AuthScreen, type AuthUser } from './components/AuthScreen';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PersonLedgerModal } from './components/PersonLedgerModal';
@@ -76,9 +76,21 @@ interface DeleteConfirmationState {
 }
 
 export default function App() {
-  const [workspaceId, setWorkspaceId] = useState<string>(() => getOrCreateWorkspaceId());
+  const [workspaceId, setWorkspaceId] = useState('');
+  const [authUser, setAuthUser] = useState<AuthUser | null>(null);
+  const [isAuthLoading, setIsAuthLoading] = useState(true);
+  const [resetToken, setResetToken] = useState<string | null>(() =>
+    typeof window === 'undefined'
+      ? null
+      : new URLSearchParams(window.location.hash.slice(1)).get('reset')
+  );
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+  const [logoutError, setLogoutError] = useState('');
   const [ledger, setLedger] = useState<LedgerState>(() => createEmptyLedger(workspaceId));
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  const [syncError, setSyncError] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
@@ -86,7 +98,7 @@ export default function App() {
   const [anchorDate, setAnchorDate] = useState<string>(() => getTodayISO());
   const [isCalculatorOpen, setIsCalculatorOpen] = useState(false);
   const [isNotifDrawerOpen, setIsNotifDrawerOpen] = useState(false);
-  const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
+  const [isManualSyncing, setIsManualSyncing] = useState(false);
   const [deleteConfirmation, setDeleteConfirmation] =
     useState<DeleteConfirmationState | null>(null);
 
@@ -113,10 +125,38 @@ export default function App() {
   const isRequestInFlightRef = useRef(false);
   const lastSyncedUpdatedAtRef = useRef<string>('');
 
-  // Load ledger online on mount or workspace change
   useEffect(() => {
     let cancelled = false;
+    fetch('/api/auth/session', { cache: 'no-store', credentials: 'same-origin' })
+      .then(async (response) => {
+        if (!response.ok) return null;
+        const result = (await response.json()) as { user?: AuthUser | null };
+        return result.user || null;
+      })
+      .then((user) => {
+        if (cancelled || !user || resetToken) return;
+        setAuthUser(user);
+        setWorkspaceId(user.id);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (!cancelled) setIsAuthLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [resetToken]);
+
+  // Load each account's ledger only after its session has been restored.
+  useEffect(() => {
+    if (!authUser || !workspaceId || workspaceId !== authUser.id) {
+      hasLoadedRef.current = false;
+      setIsLoading(false);
+      return;
+    }
+    let cancelled = false;
     setIsLoading(true);
+    setLoadError('');
     hasLoadedRef.current = false;
     skipNextSaveRef.current = true;
     hasQueuedSaveRef.current = false;
@@ -127,15 +167,19 @@ export default function App() {
       setLedger(data);
       setIsLoading(false);
       hasLoadedRef.current = true;
+    }).catch(() => {
+      if (cancelled) return;
+      setLoadError('MongoDB থেকে হিসাব লোড করা যায়নি। সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।');
+      setIsLoading(false);
     });
     return () => {
       cancelled = true;
     };
-  }, [workspaceId]);
+  }, [authUser, loadAttempt, workspaceId]);
 
   // Persist changes online whenever ledger changes after initial load
   useEffect(() => {
-    if (!hasLoadedRef.current) return;
+    if (!authUser || !hasLoadedRef.current) return;
     if (skipNextSaveRef.current) {
       skipNextSaveRef.current = false;
       return;
@@ -150,8 +194,12 @@ export default function App() {
         .then((res) => {
           if (res.ok && res.updatedAt) {
             lastSyncedUpdatedAtRef.current = res.updatedAt;
+            setSyncError('');
+          } else {
+            setSyncError('ডেটাবেসে পরিবর্তন সংরক্ষণ হয়নি। সংযোগ পরীক্ষা করুন।');
           }
         })
+        .catch(() => setSyncError('ডেটাবেসে পরিবর্তন সংরক্ষণ হয়নি। সংযোগ পরীক্ষা করুন।'))
         .finally(() => {
           isRequestInFlightRef.current = false;
           setIsSaving(false);
@@ -161,14 +209,14 @@ export default function App() {
       clearTimeout(timer);
       hasQueuedSaveRef.current = false;
     };
-  }, [ledger]);
+  }, [authUser, ledger]);
 
   const ledgerRef = useRef(ledger);
   ledgerRef.current = ledger;
 
   // Live pull from DB so entries from mobile PWA or another browser reflect with accurate calculations
   const syncLatestFromDb = useCallback(async () => {
-    if (!hasLoadedRef.current || hasQueuedSaveRef.current || isRequestInFlightRef.current) {
+    if (!authUser || !hasLoadedRef.current || hasQueuedSaveRef.current || isRequestInFlightRef.current) {
       return;
     }
     const remote = await fetchLatestLedgerFromServer(workspaceId);
@@ -188,7 +236,46 @@ export default function App() {
         lastSyncedUpdatedAtRef.current = saved.updatedAt;
       }
     }
-  }, [workspaceId]);
+  }, [authUser, workspaceId]);
+
+  const handleAuthenticated = (user: AuthUser) => {
+    setLogoutError('');
+    setWorkspaceId(user.id);
+    setAuthUser(user);
+  };
+
+  const handleManualSync = async () => {
+    setIsManualSyncing(true);
+    try {
+      await syncLatestFromDb();
+    } finally {
+      setIsManualSyncing(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    if (!authUser) return;
+    setIsLoggingOut(true);
+    setLogoutError('');
+    try {
+      const response = await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'same-origin',
+      });
+      if (!response.ok) {
+        setLogoutError('লগআউট করা যায়নি। আবার চেষ্টা করুন।');
+        return;
+      }
+      hasLoadedRef.current = false;
+      setAuthUser(null);
+      setWorkspaceId('');
+      setLedger(createEmptyLedger(''));
+    } catch {
+      setLogoutError('সার্ভারের সাথে সংযোগ হচ্ছে না। আবার চেষ্টা করুন।');
+    } finally {
+      setIsLoggingOut(false);
+    }
+  };
 
   useEffect(() => {
     const handleVisibilityOrFocus = () => {
@@ -1058,11 +1145,6 @@ export default function App() {
     setActiveAlarmPopup(null);
   };
 
-  const handleChangeWorkspace = (newId: string) => {
-    setActiveWorkspaceId(newId);
-    setWorkspaceId(newId);
-  };
-
   const navItems: { id: ActiveTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'overview', label: 'মূল পাতা', icon: LayoutDashboard },
     { id: 'transactions', label: 'আয়-ব্যয়', icon: ReceiptText },
@@ -1071,6 +1153,29 @@ export default function App() {
   ];
 
   const urgentCount = notifications.filter((n) => n.level === 'danger' || n.level === 'warning').length;
+
+  if (isAuthLoading) {
+    return (
+      <main className="flex min-h-screen items-center justify-center bg-slate-50 text-sm font-semibold text-slate-600">
+        নিরাপদ account session যাচাই হচ্ছে...
+      </main>
+    );
+  }
+
+  if (!authUser || resetToken) {
+    return (
+      <AuthScreen
+        onAuthenticated={handleAuthenticated}
+        resetToken={resetToken}
+        onResetComplete={() => {
+          setResetToken(null);
+          const url = new URL(window.location.href);
+          url.hash = '';
+          window.history.replaceState({}, '', url);
+        }}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 pb-20 md:pb-10">
@@ -1111,12 +1216,13 @@ export default function App() {
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <button
               type="button"
-              onClick={() => setIsSyncModalOpen(true)}
-              aria-label="অনলাইন সিঙ্ক"
-              title={isSaving ? 'সিঙ্ক হচ্ছে...' : 'অনলাইন সিঙ্ক'}
+              onClick={() => void handleManualSync()}
+              disabled={isManualSyncing}
+              aria-label="ডেটা সিঙ্ক করুন"
+              title={isManualSyncing || isSaving ? 'সিঙ্ক হচ্ছে...' : 'ডেটা সিঙ্ক করুন'}
               className="min-h-[40px] min-w-[40px] md:min-h-[44px] md:min-w-[44px] flex items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100 transition-colors"
             >
-              <Cloud className={`w-5 h-5 ${isSaving ? 'text-emerald-600' : ''}`} />
+              <Cloud className={`w-5 h-5 ${isManualSyncing || isSaving ? 'text-emerald-600' : ''}`} />
             </button>
 
             <button
@@ -1142,7 +1248,18 @@ export default function App() {
               )}
             </button>
 
-            <PWAInstallButton workspaceId={workspaceId} />
+            <PWAInstallButton />
+
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              disabled={isLoggingOut}
+              aria-label="লগআউট"
+              title={isLoggingOut ? 'লগআউট হচ্ছে...' : authUser.email}
+              className="min-h-[40px] min-w-[40px] md:min-h-[44px] md:min-w-[44px] flex items-center justify-center rounded-xl text-rose-700 hover:bg-rose-50 transition-colors disabled:opacity-50"
+            >
+              <LogOut className="h-5 w-5" />
+            </button>
 
             <button
               type="button"
@@ -1158,10 +1275,29 @@ export default function App() {
 
       {/* Main Content Container */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-7">
+        {syncError && (
+          <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
+            {syncError}
+          </div>
+        )}
         {isLoading ? (
           <div className="rounded-3xl bg-white border border-slate-200 p-10 text-center">
             <p className="text-sm font-semibold text-slate-600">হিসাব খাতা লোড হচ্ছে...</p>
           </div>
+        ) : loadError ? (
+          <section role="alert" className="rounded-3xl border border-amber-200 bg-white p-8 text-center shadow-sm sm:p-10">
+            <Cloud className="mx-auto mb-3 h-9 w-9 text-amber-600" />
+            <h2 className="text-lg font-bold text-slate-900">ডেটাবেসে সংযোগ হচ্ছে না</h2>
+            <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-slate-600">{loadError}</p>
+            <button
+              type="button"
+              onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+              className="mt-5 inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-emerald-700 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-emerald-800"
+            >
+              <RefreshCw className="h-4 w-4" />
+              আবার চেষ্টা করুন
+            </button>
+          </section>
         ) : (
           <>
             {activeTab === 'overview' && (
@@ -1333,13 +1469,11 @@ export default function App() {
         onNavigateTab={setActiveTab}
       />
 
-      <WorkspaceSyncModal
-        isOpen={isSyncModalOpen}
-        workspaceId={workspaceId}
-        onClose={() => setIsSyncModalOpen(false)}
-        onChangeWorkspaceId={handleChangeWorkspace}
-        onSyncNow={syncLatestFromDb}
-      />
+      {logoutError && (
+        <p role="alert" className="fixed bottom-4 left-4 right-4 z-[110] mx-auto max-w-md rounded-xl border border-rose-200 bg-rose-50 p-3 text-center text-sm font-semibold text-rose-800">
+          {logoutError}
+        </p>
+      )}
 
       {deleteConfirmation && (
         <DeleteConfirmationModal

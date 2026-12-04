@@ -3,8 +3,8 @@ import {
   classifyMongoError,
   readLedgerFromStore,
   saveLedgerToStore,
-  validateWorkspaceId,
 } from '../../server-db.ts';
+import { getAuthenticatedUser } from '../../server-auth.ts';
 
 interface VercelRequest extends IncomingMessage {
   query?: Record<string, string | string[] | undefined>;
@@ -14,23 +14,6 @@ interface VercelRequest extends IncomingMessage {
 interface VercelResponse extends ServerResponse {
   status: (code: number) => VercelResponse;
   json: (body: unknown) => void;
-}
-
-function extractWorkspaceId(req: VercelRequest): string | null {
-  const qId = req.query?.id;
-  if (typeof qId === 'string') {
-    return validateWorkspaceId(qId);
-  }
-  if (Array.isArray(qId) && typeof qId[0] === 'string') {
-    return validateWorkspaceId(qId[0]);
-  }
-  if (req.url) {
-    const pathOnly = req.url.split('?')[0];
-    const parts = pathOnly.split('/').filter(Boolean);
-    const last = parts[parts.length - 1];
-    return validateWorkspaceId(decodeURIComponent(last || ''));
-  }
-  return null;
 }
 
 async function parseJsonBody(req: VercelRequest): Promise<unknown> {
@@ -52,11 +35,18 @@ async function parseJsonBody(req: VercelRequest): Promise<unknown> {
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
 
-  const cleanId = extractWorkspaceId(req);
-  if (!cleanId) {
-    res.status(400).json({ error: 'অবৈধ হিসাব আইডি (Invalid workspace ID)' });
+  let user;
+  try {
+    user = await getAuthenticatedUser(req);
+  } catch {
+    res.status(503).json({ error: 'Authentication service সাময়িকভাবে পাওয়া যাচ্ছে না।' });
     return;
   }
+  if (!user) {
+    res.status(401).json({ error: 'হিসাব দেখতে লগইন করুন।' });
+    return;
+  }
+  const cleanId = user.id;
 
   if (req.method === 'GET') {
     try {
