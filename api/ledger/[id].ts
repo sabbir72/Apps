@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'http';
 import {
+  classifyMongoError,
   readLedgerFromStore,
   saveLedgerToStore,
   validateWorkspaceId,
@@ -49,6 +50,8 @@ async function parseJsonBody(req: VercelRequest): Promise<unknown> {
 }
 
 export default async function handler(req: VercelRequest, res: VercelResponse): Promise<void> {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+
   const cleanId = extractWorkspaceId(req);
   if (!cleanId) {
     res.status(400).json({ error: 'অবৈধ হিসাব আইডি (Invalid workspace ID)' });
@@ -65,10 +68,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       res.status(200).json({ exists: true, data });
       return;
     } catch (err) {
-      console.error('Vercel GET ledger failed:', err instanceof Error ? err.message : 'Unknown error');
+      const diag = classifyMongoError(err);
+      console.error(`Vercel GET ledger failed [${diag.cause}]:`, diag.message);
       res.status(503).json({
         error: 'ডেটা লোড করতে সমস্যা হয়েছে',
-        detail: err instanceof Error ? err.message : 'Unknown error',
+        likelyCause: diag.cause,
+        hint: diag.hint,
+        detail: diag.message,
       });
       return;
     }
@@ -93,10 +99,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       res.status(200).json({ ok: true, updatedAt: result.updatedAt, backend: result.backend });
       return;
     } catch (err) {
-      console.error('Vercel PUT ledger failed:', err instanceof Error ? err.message : 'Unknown error');
+      const diag = classifyMongoError(err);
+      console.error(`Vercel PUT ledger failed [${diag.cause}]:`, diag.message);
       res.status(503).json({
         error: 'ডেটা সংরক্ষণ করতে সমস্যা হয়েছে',
-        detail: err instanceof Error ? err.message : 'Unknown error',
+        likelyCause: diag.cause,
+        hint: diag.hint,
+        detail: diag.message,
       });
       return;
     }

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'url';
 import { createServer as createViteServer } from 'vite';
 import {
   checkDatabaseHealth,
+  classifyMongoError,
   initializeDatabase,
   readLedgerFromStore,
   saveLedgerToStore,
@@ -20,6 +21,10 @@ async function startServer() {
   const PORT = Number(process.env.PORT) || 3000;
 
   app.use(express.json({ limit: '2mb' }));
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    next();
+  });
 
   await initializeDatabase();
 
@@ -32,6 +37,9 @@ async function startServer() {
       environment: db.environment,
       database: db.database,
       collections: db.collections,
+      ...(db.envKeyUsed ? { envKeyUsed: db.envKeyUsed } : {}),
+      ...(db.likelyCause ? { likelyCause: db.likelyCause } : {}),
+      ...(db.hint ? { hint: db.hint } : {}),
       ...(db.error ? { error: db.error } : {}),
       timestamp: new Date().toISOString(),
     });
@@ -52,8 +60,13 @@ async function startServer() {
       }
       res.json({ exists: true, data });
     } catch (err) {
-      console.error('Failed to read ledger:', err instanceof Error ? err.message : 'Unknown error');
-      res.status(500).json({ error: 'ডেটা লোড করতে সমস্যা হয়েছে' });
+      const diag = classifyMongoError(err);
+      console.error(`Failed to read ledger [${diag.cause}]:`, diag.message);
+      res.status(500).json({
+        error: 'ডেটা লোড করতে সমস্যা হয়েছে',
+        likelyCause: diag.cause,
+        hint: diag.hint,
+      });
     }
   });
 
@@ -72,10 +85,15 @@ async function startServer() {
 
     try {
       const result = await saveLedgerToStore(cleanId, payload as Record<string, unknown>);
-      res.json({ ok: true, updatedAt: result.updatedAt });
+      res.json({ ok: true, updatedAt: result.updatedAt, backend: result.backend });
     } catch (err) {
-      console.error('Failed to save ledger:', err instanceof Error ? err.message : 'Unknown error');
-      res.status(500).json({ error: 'ডেটা সংরক্ষণ করতে সমস্যা হয়েছে' });
+      const diag = classifyMongoError(err);
+      console.error(`Failed to save ledger [${diag.cause}]:`, diag.message);
+      res.status(500).json({
+        error: 'ডেটা সংরক্ষণ করতে সমস্যা হয়েছে',
+        likelyCause: diag.cause,
+        hint: diag.hint,
+      });
     }
   });
 

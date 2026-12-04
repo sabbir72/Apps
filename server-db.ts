@@ -20,13 +20,241 @@ const DATA_DIR = IS_VERCEL ? path.resolve('/tmp', 'takalog-data') : path.resolve
 const VALID_ID_REGEX = /^[a-zA-Z0-9_-]{3,40}$/;
 const VALID_IDENT_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
 
+export type MongoDiagnosticCause =
+  | 'ok'
+  | 'local_fallback'
+  | 'missing_env_var'
+  | 'placeholder_credentials'
+  | 'ip_access_list_or_cluster_paused'
+  | 'auth_failed'
+  | 'dns_lookup_failed'
+  | 'invalid_uri'
+  | 'unknown';
+
+interface ResolvedMongoEnv {
+  rawUri: string;
+  normalizedUri: string;
+  envKeyUsed: string | null;
+  hasPlaceholder: boolean;
+}
+
 const globalForMongo = globalThis as unknown as {
   __takalogMongoClientPromise?: Promise<MongoClient> | null;
   __takalogSchemaInitPromise?: Promise<void> | null;
+  __takalogMongoUriSignature?: string | null;
 };
 
+function cleanEnvValue(value: string | undefined): string {
+  if (!value) return '';
+  let trimmed = value.trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    trimmed = trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
+
+export function redactMongoSecrets(text: string): string {
+  return text.replace(/(mongodb(?:\+srv)?:\/\/)[^@\s"'`]+@/gi, '$1***:***@');
+}
+
+export function hasPlaceholderCredentials(rawUri: string): boolean {
+  const lower = rawUri.toLowerCase();
+  return (
+    lower.includes('<password>') ||
+    lower.includes('<db_password>') ||
+    lower.includes('<username>') ||
+    lower.includes('<db_username>') ||
+    lower.includes('<clustername>')
+  );
+}
+
+function encodeCredentialPartIfNeeded(part: string): string {
+  if (!part) return part;
+  const hasUnencodedReserved = /[:/?#[\]@$&+,;=\s]/.test(part);
+  const hasInvalidPercent = /%(?![0-9A-Fa-f]{2})/.test(part);
+  if (hasUnencodedReserved || hasInvalidPercent) {
+    return encodeURIComponent(part);
+  }
+  return part;
+}
+
+export function normalizeMongoUri(rawUri: string): string {
+  const cleaned = cleanEnvValue(rawUri);
+  if (!cleaned) return '';
+
+  const schemeIdx = cleaned.indexOf('://');
+  if (schemeIdx === -1) return cleaned;
+
+  const scheme = cleaned.slice(0, schemeIdx + 3);
+  const remainder = cleaned.slice(schemeIdx + 3);
+  const lastAt = remainder.lastIndexOf('@');
+  if (lastAt === -1) return cleaned;
+
+  const beforeLastAt = remainder.slice(0, lastAt);
+  const colonIdx = beforeLastAt.indexOf(':');
+  const firstQuestionIdx = beforeLastAt.indexOf('?');
+
+  // Guard against '@' appearing only inside query params without userinfo
+  if (firstQuestionIdx !== -1 && (colonIdx === -1 || firstQuestionIdx < colonIdx)) {
+    return cleaned;
+  }
+
+  const hostAndRest = remainder.slice(lastAt + 1);
+  if (colonIdx === -1) {
+    return `${scheme}${encodeCredentialPartIfNeeded(beforeLastAt)}@${hostAndRest}`;
+  }
+
+  const rawUser = beforeLastAt.slice(0, colonIdx);
+  const rawPass = beforeLastAt.slice(colonIdx + 1);
+  const encodedUser = encodeCredentialPartIfNeeded(rawUser);
+  const encodedPass = encodeCredentialPartIfNeeded(rawPass);
+
+  return `${scheme}${encodedUser}:${encodedPass}@${hostAndRest}`;
+}
+
+function resolveMongoEnv(): ResolvedMongoEnv {
+  const priorityKeys = ['MONGODB_URI', 'MONGO_URI', 'ATLAS_URI', 'DATABASE_URL'];
+  for (const key of priorityKeys) {
+    const candidate = cleanEnvValue(process.env[key]);
+    if (candidate && (candidate.startsWith('mongodb://') || candidate.startsWith('mongodb+srv://'))) {
+      return {
+        rawUri: candidate,
+        normalizedUri: normalizeMongoUri(candidate),
+        envKeyUsed: key,
+        hasPlaceholder: hasPlaceholderCredentials(candidate),
+      };
+    }
+  }
+
+  // Fallback for custom-prefixed Vercel Native Atlas Integrations (e.g. TAKALOG_MONGODB_URI)
+  for (const [key, val] of Object.entries(process.env)) {
+    if (/^(?:[A-Z0-9_]*_)?(?:MONGODB|MONGO|ATLAS)_?URI$/i.test(key)) {
+      const candidate = cleanEnvValue(val);
+      if (candidate && (candidate.startsWith('mongodb://') || candidate.startsWith('mongodb+srv://'))) {
+        return {
+          rawUri: candidate,
+          normalizedUri: normalizeMongoUri(candidate),
+          envKeyUsed: key,
+          hasPlaceholder: hasPlaceholderCredentials(candidate),
+        };
+      }
+    }
+  }
+
+  // Also detect if MONGODB_URI was set to a malformed non-empty string
+  for (const key of ['MONGODB_URI', 'MONGO_URI', 'ATLAS_URI']) {
+    const candidate = cleanEnvValue(process.env[key]);
+    if (candidate) {
+      return {
+        rawUri: candidate,
+        normalizedUri: candidate,
+        envKeyUsed: key,
+        hasPlaceholder: hasPlaceholderCredentials(candidate),
+      };
+    }
+  }
+
+  return {
+    rawUri: '',
+    normalizedUri: '',
+    envKeyUsed: null,
+    hasPlaceholder: false,
+  };
+}
+
 function getMongoUri(): string {
-  return (process.env.MONGODB_URI || '').trim();
+  return resolveMongoEnv().normalizedUri;
+}
+
+export function classifyMongoError(err: unknown): {
+  cause: MongoDiagnosticCause;
+  message: string;
+  hint: string;
+} {
+  const rawMsg = err instanceof Error ? err.message : String(err || 'MongoDB connection failed');
+  const safeMsg = redactMongoSecrets(rawMsg);
+  const lower = safeMsg.toLowerCase();
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? (err as { code?: unknown }).code
+      : undefined;
+
+  if (
+    lower.includes('placeholder') ||
+    hasPlaceholderCredentials(safeMsg)
+  ) {
+    return {
+      cause: 'placeholder_credentials',
+      message: safeMsg,
+      hint: 'MONGODB_URI-তে <password> বা <db_password> প্লেসহোল্ডার বদলে আসল পাসওয়ার্ড বসান।',
+    };
+  }
+
+  if (
+    lower.includes('authentication failed') ||
+    lower.includes('bad auth') ||
+    lower.includes('scram') ||
+    lower.includes('auth failed') ||
+    code === 18 ||
+    code === 8000
+  ) {
+    return {
+      cause: 'auth_failed',
+      message: safeMsg,
+      hint: 'Atlas Database User নাম, পাসওয়ার্ড এবং readWrite পারমিশন ঠিক আছে কিনা যাচাই করুন।',
+    };
+  }
+
+  if (
+    lower.includes('querysrv') ||
+    lower.includes('enotfound') ||
+    lower.includes('eai_again')
+  ) {
+    return {
+      cause: 'dns_lookup_failed',
+      message: safeMsg,
+      hint: 'Atlas ক্লাস্টারের hostname বা SRV রেকর্ড ঠিক আছে কিনা দেখুন।',
+    };
+  }
+
+  if (
+    lower.includes('mongoparseerror') ||
+    lower.includes('invalid scheme') ||
+    lower.includes('unescaped') ||
+    lower.includes('uri')
+  ) {
+    return {
+      cause: 'invalid_uri',
+      message: safeMsg,
+      hint: 'MONGODB_URI ফরম্যাট ঠিক করুন (mongodb+srv://user:pass@cluster.mongodb.net/sampleTaka)।',
+    };
+  }
+
+  if (
+    lower.includes('server selection') ||
+    lower.includes('timed out') ||
+    lower.includes('etimedout') ||
+    lower.includes('econnrefused') ||
+    lower.includes('tlsv1') ||
+    lower.includes('ssl') ||
+    lower.includes('replicasetnoprimary') ||
+    lower.includes('socket')
+  ) {
+    return {
+      cause: 'ip_access_list_or_cluster_paused',
+      message: safeMsg,
+      hint: 'MongoDB Atlas -> Network Access-এ 0.0.0.0/0 অনুমোদিত আছে কিনা এবং ক্লাস্টারটি Active কিনা দেখুন।',
+    };
+  }
+
+  return {
+    cause: 'unknown',
+    message: safeMsg,
+    hint: 'Vercel Environment Variables ও MongoDB Atlas সেটিংস যাচাই করে পুনরায় ডিপ্লয় করুন।',
+  };
 }
 
 function extractDbNameFromUri(uri: string): string | null {
@@ -35,9 +263,11 @@ function extractDbNameFromUri(uri: string): string | null {
     const schemeIdx = withoutQuery.indexOf('://');
     if (schemeIdx === -1) return null;
     const afterScheme = withoutQuery.slice(schemeIdx + 3);
-    const slashIdx = afterScheme.indexOf('/');
+    const lastAt = afterScheme.lastIndexOf('@');
+    const hostAndPath = lastAt !== -1 ? afterScheme.slice(lastAt + 1) : afterScheme;
+    const slashIdx = hostAndPath.indexOf('/');
     if (slashIdx === -1) return null;
-    const candidate = decodeURIComponent(afterScheme.slice(slashIdx + 1)).trim();
+    const candidate = decodeURIComponent(hostAndPath.slice(slashIdx + 1)).trim();
     return VALID_IDENT_REGEX.test(candidate) ? candidate : null;
   } catch {
     return null;
@@ -45,7 +275,7 @@ function extractDbNameFromUri(uri: string): string | null {
 }
 
 export function getMongoDbName(): string {
-  const envName = (process.env.MONGODB_DB_NAME || '').trim();
+  const envName = cleanEnvValue(process.env.MONGODB_DB_NAME);
   if (VALID_IDENT_REGEX.test(envName)) {
     return envName;
   }
@@ -57,7 +287,7 @@ export function getMongoDbName(): string {
 }
 
 export function getWorkspaceCollectionName(): string {
-  const envName = (process.env.MONGODB_COLLECTION_NAME || '').trim();
+  const envName = cleanEnvValue(process.env.MONGODB_COLLECTION_NAME);
   return VALID_IDENT_REGEX.test(envName) ? envName : 'collection1';
 }
 
@@ -92,27 +322,45 @@ async function ensureCollectionWithSchema(
   name: string,
   validator: Record<string, unknown>
 ): Promise<void> {
-  const existing = await db.listCollections({ name }).toArray();
-  if (existing.length === 0) {
-    await db.createCollection(name, {
-      validator,
-      validationLevel: 'moderate',
-      validationAction: 'error',
-    });
-  } else {
-    try {
+  try {
+    const existing = await db.listCollections({ name }).toArray();
+    if (existing.length === 0) {
+      await db.createCollection(name, {
+        validator,
+        validationLevel: 'moderate',
+        validationAction: 'error',
+      });
+    } else {
       await db.command({
         collMod: name,
         validator,
         validationLevel: 'moderate',
         validationAction: 'error',
       });
-    } catch (err) {
-      console.warn(
-        `Skipping collMod on ${name}:`,
-        err instanceof Error ? err.message : 'Unknown error'
-      );
     }
+  } catch (err) {
+    // Restricted DB roles (e.g. readWrite on Vercel Native Atlas Integration) may disallow collMod/validators;
+    // collections will still auto-create on upsert without blocking app reads/writes.
+    console.warn(
+      `Skipping schema setup on ${name}:`,
+      redactMongoSecrets(err instanceof Error ? err.message : 'Unknown error')
+    );
+  }
+}
+
+async function safeCreateIndex(
+  db: Db,
+  collectionName: string,
+  keys: Record<string, 1 | -1>,
+  options?: { unique?: boolean }
+): Promise<void> {
+  try {
+    await db.collection(collectionName).createIndex(keys, options);
+  } catch (err) {
+    console.warn(
+      `Skipping createIndex on ${collectionName}:`,
+      redactMongoSecrets(err instanceof Error ? err.message : 'Unknown error')
+    );
   }
 }
 
@@ -126,21 +374,24 @@ async function ensureMongoSchemaAndIndexes(db: Db): Promise<void> {
       await ensureCollectionWithSchema(db, 'alarms', ALARMS_SCHEMA_VALIDATOR);
       await ensureCollectionWithSchema(db, 'settings', SETTINGS_SCHEMA_VALIDATOR);
 
-      await db.collection(workspaceCollection).createIndex({ workspaceId: 1 }, { unique: true });
+      await safeCreateIndex(db, workspaceCollection, { workspaceId: 1 }, { unique: true });
 
-      await db.collection('transactions').createIndex({ workspaceId: 1, id: 1 }, { unique: true });
-      await db.collection('transactions').createIndex({ workspaceId: 1, date: -1 });
+      await safeCreateIndex(db, 'transactions', { workspaceId: 1, id: 1 }, { unique: true });
+      await safeCreateIndex(db, 'transactions', { workspaceId: 1, date: -1 });
 
-      await db.collection('parties').createIndex({ workspaceId: 1, id: 1 }, { unique: true });
-      await db.collection('parties').createIndex({ workspaceId: 1, partyType: 1, dueDate: 1 });
+      await safeCreateIndex(db, 'parties', { workspaceId: 1, id: 1 }, { unique: true });
+      await safeCreateIndex(db, 'parties', { workspaceId: 1, partyType: 1, dueDate: 1 });
 
-      await db.collection('alarms').createIndex({ workspaceId: 1, id: 1 }, { unique: true });
-      await db.collection('alarms').createIndex({ workspaceId: 1, isCompleted: 1, datetime: 1 });
+      await safeCreateIndex(db, 'alarms', { workspaceId: 1, id: 1 }, { unique: true });
+      await safeCreateIndex(db, 'alarms', { workspaceId: 1, isCompleted: 1, datetime: 1 });
 
-      await db.collection('settings').createIndex({ workspaceId: 1 }, { unique: true });
+      await safeCreateIndex(db, 'settings', { workspaceId: 1 }, { unique: true });
     })().catch((err) => {
       globalForMongo.__takalogSchemaInitPromise = null;
-      throw err;
+      console.warn(
+        'Schema/index background init warning:',
+        redactMongoSecrets(err instanceof Error ? err.message : 'Unknown error')
+      );
     });
   }
 
@@ -148,13 +399,34 @@ async function ensureMongoSchemaAndIndexes(db: Db): Promise<void> {
 }
 
 async function getMongoDb(): Promise<Db | null> {
-  if (!isMongoConfigured()) return null;
+  const resolved = resolveMongoEnv();
+  if (!resolved.normalizedUri) return null;
 
-  const uri = getMongoUri();
+  if (resolved.hasPlaceholder) {
+    throw new Error(
+      'MongoDB URI still contains placeholder text (<password> or <db_password>). Replace it with your actual database user password.'
+    );
+  }
+
+  if (!resolved.normalizedUri.startsWith('mongodb://') && !resolved.normalizedUri.startsWith('mongodb+srv://')) {
+    throw new Error('Invalid MongoDB URI scheme. Expected mongodb:// or mongodb+srv://');
+  }
+
+  const uri = resolved.normalizedUri;
+  if (globalForMongo.__takalogMongoUriSignature !== uri) {
+    globalForMongo.__takalogMongoClientPromise = null;
+    globalForMongo.__takalogSchemaInitPromise = null;
+    globalForMongo.__takalogMongoUriSignature = uri;
+  }
+
   if (!globalForMongo.__takalogMongoClientPromise) {
     const client = new MongoClient(uri, {
       serverSelectionTimeoutMS: 8000,
+      connectTimeoutMS: 8000,
+      socketTimeoutMS: 15000,
       maxPoolSize: 10,
+      minPoolSize: 0,
+      retryWrites: true,
     });
     globalForMongo.__takalogMongoClientPromise = client.connect().catch((err) => {
       globalForMongo.__takalogMongoClientPromise = null;
@@ -271,9 +543,10 @@ export async function initializeDatabase(): Promise<{ backend: 'mongodb' | 'loca
       return { backend: 'mongodb' };
     }
   } catch (err) {
+    const diag = classifyMongoError(err);
     console.error(
-      'MongoDB initialization failed; falling back to local-file store:',
-      err instanceof Error ? err.message : 'Unknown error'
+      `MongoDB initialization failed [${diag.cause}]; falling back to local-file store:`,
+      diag.message
     );
   }
   return { backend: 'local-file' };
@@ -286,6 +559,9 @@ export async function checkDatabaseHealth(): Promise<{
   environment: 'vercel' | 'node';
   database: string;
   collections: string[];
+  envKeyUsed?: string;
+  likelyCause?: MongoDiagnosticCause;
+  hint?: string;
   error?: string;
 }> {
   const collections = [
@@ -295,8 +571,39 @@ export async function checkDatabaseHealth(): Promise<{
     'alarms',
     'settings',
   ];
+  const resolved = resolveMongoEnv();
+
+  if (resolved.hasPlaceholder) {
+    return {
+      backend: 'mongodb',
+      connected: false,
+      mongoConfigured: true,
+      environment: IS_VERCEL ? 'vercel' : 'node',
+      database: getMongoDbName(),
+      collections,
+      ...(resolved.envKeyUsed ? { envKeyUsed: resolved.envKeyUsed } : {}),
+      likelyCause: 'placeholder_credentials',
+      hint: 'MONGODB_URI-তে <password> বা <db_password> বদলে আসল Database User পাসওয়ার্ড বসান।',
+      error: 'MongoDB URI contains placeholder credentials (<password>)',
+    };
+  }
 
   if (!isMongoConfigured()) {
+    if (resolved.envKeyUsed) {
+      return {
+        backend: 'unconfigured',
+        connected: false,
+        mongoConfigured: false,
+        environment: IS_VERCEL ? 'vercel' : 'node',
+        database: getMongoDbName(),
+        collections,
+        envKeyUsed: resolved.envKeyUsed,
+        likelyCause: 'invalid_uri',
+        hint: `${resolved.envKeyUsed} ভ্যারিয়েবলটির মান mongodb+srv:// বা mongodb:// দিয়ে শুরু হতে হবে।`,
+        error: `${resolved.envKeyUsed} is invalid (must start with mongodb+srv:// or mongodb://)`,
+      };
+    }
+
     if (IS_VERCEL) {
       return {
         backend: 'unconfigured',
@@ -305,6 +612,8 @@ export async function checkDatabaseHealth(): Promise<{
         environment: 'vercel',
         database: getMongoDbName(),
         collections,
+        likelyCause: 'missing_env_var',
+        hint: 'Vercel Project Settings -> Environment Variables-এ MONGODB_URI যোগ করে Redeploy করুন।',
         error: 'MONGODB_URI environment variable is missing in Vercel Project Settings',
       };
     }
@@ -315,6 +624,7 @@ export async function checkDatabaseHealth(): Promise<{
       environment: 'node',
       database: 'local-json',
       collections: ['data/*.json'],
+      likelyCause: 'local_fallback',
     };
   }
 
@@ -328,6 +638,7 @@ export async function checkDatabaseHealth(): Promise<{
         environment: IS_VERCEL ? 'vercel' : 'node',
         database: getMongoDbName(),
         collections,
+        likelyCause: 'missing_env_var',
       };
     }
     await db.command({ ping: 1 });
@@ -338,8 +649,11 @@ export async function checkDatabaseHealth(): Promise<{
       environment: IS_VERCEL ? 'vercel' : 'node',
       database: getMongoDbName(),
       collections,
+      ...(resolved.envKeyUsed ? { envKeyUsed: resolved.envKeyUsed } : {}),
+      likelyCause: 'ok',
     };
   } catch (err) {
+    const diag = classifyMongoError(err);
     return {
       backend: 'mongodb',
       connected: false,
@@ -347,14 +661,17 @@ export async function checkDatabaseHealth(): Promise<{
       environment: IS_VERCEL ? 'vercel' : 'node',
       database: getMongoDbName(),
       collections,
-      error: err instanceof Error ? err.message : 'MongoDB connection failed',
+      ...(resolved.envKeyUsed ? { envKeyUsed: resolved.envKeyUsed } : {}),
+      likelyCause: diag.cause,
+      hint: diag.hint,
+      error: diag.message,
     };
   }
 }
 
 export async function readLedgerFromStore(cleanId: string): Promise<StoredLedgerDocument | null> {
   if (IS_VERCEL && !isMongoConfigured()) {
-    throw new Error('MONGODB_URI is not configured in Vercel environment variables');
+    throw new Error('MONGODB_URI is not configured properly in Vercel environment variables');
   }
 
   if (isMongoConfigured()) {
@@ -387,7 +704,7 @@ export async function readLedgerFromStore(cleanId: string): Promise<StoredLedger
       }
       console.error(
         'MongoDB read failed, using local fallback:',
-        err instanceof Error ? err.message : 'Unknown error'
+        redactMongoSecrets(err instanceof Error ? err.message : 'Unknown error')
       );
     }
   }
@@ -400,7 +717,7 @@ export async function saveLedgerToStore(
   payload: Record<string, unknown>
 ): Promise<{ updatedAt: string; backend: 'mongodb' | 'local-file' }> {
   if (IS_VERCEL && !isMongoConfigured()) {
-    throw new Error('MONGODB_URI is not configured in Vercel environment variables');
+    throw new Error('MONGODB_URI is not configured properly in Vercel environment variables');
   }
 
   const normalized = normalizeLedgerDocument(cleanId, payload);
@@ -424,7 +741,7 @@ export async function saveLedgerToStore(
       }
       console.error(
         'MongoDB write failed, saving to local fallback:',
-        err instanceof Error ? err.message : 'Unknown error'
+        redactMongoSecrets(err instanceof Error ? err.message : 'Unknown error')
       );
     }
   }
