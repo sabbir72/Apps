@@ -23,7 +23,13 @@ export const BlockerPermissionModal: React.FC<BlockerPermissionModalProps> = ({
   const actionLabel =
     blocker.pendingAction.kind === 'transaction'
       ? blocker.pendingAction.payload.title
-      : `${blocker.pendingAction.partyName}-কে পরিশোধ`;
+      : blocker.pendingAction.kind === 'pay_creditor'
+      ? `${blocker.pendingAction.partyName}-কে পরিশোধ`
+      : blocker.pendingAction.kind === 'person_gave'
+      ? `${blocker.pendingAction.partyName}-কে প্রদান`
+      : blocker.pendingAction.kind === 'add_creditor'
+      ? `${blocker.pendingAction.partyInput.name} (পাওনাদার)`
+      : `${blocker.pendingAction.partyName} (পাওনাদার বৃদ্ধি)`;
 
   const barWidth = Math.min(100, Math.max(15, blocker.projectedPercent));
 
@@ -71,7 +77,7 @@ export const BlockerPermissionModal: React.FC<BlockerPermissionModalProps> = ({
             <strong className="font-mono-num text-rose-700">
               {formatCurrency(blocker.attemptedAmount)}
             </strong>{' '}
-            খরচ করতে চাচ্ছেন, যা আপনার নির্ধারিত আয়ের সীমা অতিক্রম করছে।
+            যুক্ত করতে চাচ্ছেন, যা আপনার মোট আয়ের সীমা অতিক্রম করছে (পাওনাদারসহ)।
           </p>
 
           {/* Financial Breakdown Box */}
@@ -83,13 +89,13 @@ export const BlockerPermissionModal: React.FC<BlockerPermissionModalProps> = ({
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-slate-600">আগের মোট ব্যয়:</span>
+              <span className="text-slate-600">আগের মোট ব্যয় (নগদ + পাওনাদার):</span>
               <span className="font-bold font-mono-num text-slate-900">
                 {formatCurrency(blocker.totalExpense)}
               </span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-slate-600">নতুন ব্যয় প্রচেষ্টা:</span>
+              <span className="text-slate-600">নতুন ব্যয় / পাওনাদার:</span>
               <span className="font-bold font-mono-num text-rose-700">
                 + {formatCurrency(blocker.attemptedAmount)}
               </span>

@@ -16,8 +16,10 @@ import type {
   BudgetSettings,
   LedgerState,
   PartyRecord,
+  PartyTransaction,
   PartyType,
   PendingExpenseAction,
+  PersonTxDirection,
   Transaction,
   TransactionType,
 } from './types/finance';
@@ -29,12 +31,20 @@ import {
   saveLedgerOnline,
   setActiveWorkspaceId,
 } from './utils/storage';
-import { formatCurrency, formatDateBn, getDeadlineStatus, getTodayISO } from './utils/formatters';
 import {
-  playAlarmSound,
+  addMinutesToLocalDateTime,
+  formatCurrency,
+  formatDateBn,
+  getDeadlineStatus,
+  getTodayISO,
+  toLocalDateTimeInput,
+} from './utils/formatters';
+import {
   playBlockerWarningSound,
   playSuccessSound,
   sendBrowserNotification,
+  stopFiredAlarmLoop,
+  unlockAlarmAudio,
 } from './utils/audioAlarm';
 import { OverviewSection } from './components/OverviewSection';
 import { TransactionsSection } from './components/TransactionsSection';
@@ -52,6 +62,9 @@ import {
 } from './components/EntryModals';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { PersonLedgerModal } from './components/PersonLedgerModal';
+import { ensurePartyHistory, recalculatePartyFromHistory } from './utils/partyMath';
+import type { TimePeriod } from './utils/periodFilter';
 
 type ActiveTab = 'overview' | 'transactions' | 'parties' | 'alarms';
 
@@ -62,6 +75,8 @@ export default function App() {
   const [isSaving, setIsSaving] = useState(false);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('overview');
+  const [period, setPeriod] = useState<TimePeriod>('all');
+  const [anchorDate, setAnchorDate] = useState<string>(() => getTodayISO());
   const [isCalculatorOpen, setIsCalculatorOpen] = useState(false);
   const [isNotifDrawerOpen, setIsNotifDrawerOpen] = useState(false);
   const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
@@ -79,6 +94,7 @@ export default function App() {
   }>({ isOpen: false, partyType: 'creditor' });
 
   const [settlingParty, setSettlingParty] = useState<PartyRecord | null>(null);
+  const [activePersonId, setActivePersonId] = useState<string | null>(null);
   const [blockerPrompt, setBlockerPrompt] = useState<BlockerPromptState | null>(null);
   const [activeAlarmPopup, setActiveAlarmPopup] = useState<AlarmReminder | null>(null);
 
@@ -119,7 +135,7 @@ export default function App() {
     [ledger.transactions]
   );
 
-  const totalExpense = useMemo(
+  const cashExpense = useMemo(
     () =>
       ledger.transactions
         .filter((t) => t.type === 'expense')
@@ -135,6 +151,9 @@ export default function App() {
     [ledger.parties]
   );
 
+  // পাওনাদার ব্যয়ের সেকশনে অন্তর্ভুক্ত: নগদ ব্যয় + বকেয়া পাওনাদার
+  const totalExpense = cashExpense + totalPayable;
+
   const totalReceivable = useMemo(
     () =>
       ledger.parties
@@ -144,6 +163,11 @@ export default function App() {
   );
 
   const remainingBalance = totalIncome - totalExpense;
+
+  const activePersonParty = useMemo(
+    () => (activePersonId ? ledger.parties.find((p) => p.id === activePersonId) || null : null),
+    [ledger.parties, activePersonId]
+  );
 
   // Compute clear live notifications list
   const notifications = useMemo<AppNotificationItem[]>(() => {
@@ -209,13 +233,19 @@ export default function App() {
     ledger.alarms
       .filter((a) => !a.isCompleted)
       .forEach((a) => {
+        const hasFutureSnooze =
+          a.snoozedUntil && new Date(a.snoozedUntil).getTime() > Date.now();
+        const displayDateTime =
+          hasFutureSnooze && a.snoozedUntil
+            ? toLocalDateTimeInput(new Date(a.snoozedUntil))
+            : a.datetime;
         items.push({
           id: `notif-alarm-${a.id}`,
-          title: `অ্যালার্ম: ${a.title}`,
+          title: hasFutureSnooze ? `রি-অ্যালার্ম: ${a.title}` : `অ্যালার্ম: ${a.title}`,
           message: a.description,
           level: 'info',
           category: 'alarm',
-          dateLabel: a.datetime.replace('T', ' '),
+          dateLabel: displayDateTime.replace('T', ' '),
           actionTab: 'alarms',
         });
       });
@@ -223,23 +253,37 @@ export default function App() {
     return items;
   }, [ledger, totalIncome, totalExpense, remainingBalance]);
 
-  // Scheduled alarm polling (never fires immediately on mount for future alarms; checks due time)
+  // Unlock Web Audio on first user interaction so fired alarm sounds play immediately
+  useEffect(() => {
+    const unlock = () => unlockAlarmAudio();
+    window.addEventListener('pointerdown', unlock, { once: true });
+    window.addEventListener('keydown', unlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+      stopFiredAlarmLoop();
+    };
+  }, []);
+
+  // Scheduled alarm polling (checks every 3s for due or snoozed/re-alarmed reminders)
   useEffect(() => {
     const checkAlarms = () => {
       if (activeAlarmPopup) return;
       const now = Date.now();
       const dueAlarm = ledger.alarms.find((alarm) => {
         if (alarm.isCompleted) return false;
-        if (alarm.snoozedUntil && new Date(alarm.snoozedUntil).getTime() > now) {
-          return false;
-        }
-        const targetTime = new Date(alarm.datetime).getTime();
+        const effectiveTargetStr = alarm.snoozedUntil || alarm.datetime;
+        const targetTime = new Date(effectiveTargetStr).getTime();
         if (Number.isNaN(targetTime)) return false;
-        const alreadyTriggeredRecently =
-          alarm.lastTriggeredAt &&
-          now - new Date(alarm.lastTriggeredAt).getTime() < 5 * 60 * 1000;
-        // Fire if target time is reached within the last 15 minutes and not already triggered
-        return targetTime <= now && now - targetTime < 15 * 60 * 1000 && !alreadyTriggeredRecently;
+
+        const alreadyTriggeredForThisTarget =
+          alarm.lastTriggeredAt && new Date(alarm.lastTriggeredAt).getTime() >= targetTime;
+
+        return (
+          targetTime <= now &&
+          now - targetTime < 15 * 60 * 1000 &&
+          !alreadyTriggeredForThisTarget
+        );
       });
 
       if (dueAlarm) {
@@ -250,16 +294,13 @@ export default function App() {
           ),
         }));
         setActiveAlarmPopup(dueAlarm);
-        if (ledger.settings.soundEnabled && dueAlarm.soundEnabled) {
-          playAlarmSound();
-        }
-        sendBrowserNotification(`হিসাব সাথী অ্যালার্ম: ${dueAlarm.title}`, dueAlarm.description);
+        sendBrowserNotification(`TakaLog অ্যালার্ম: ${dueAlarm.title}`, dueAlarm.description);
       }
     };
 
-    const interval = setInterval(checkAlarms, 10000);
+    const interval = setInterval(checkAlarms, 3000);
     return () => clearInterval(interval);
-  }, [ledger.alarms, ledger.settings.soundEnabled, activeAlarmPopup]);
+  }, [ledger.alarms, activeAlarmPopup]);
 
   // Commit pending expense action (used directly or after Blocker Permission)
   const commitExpenseAction = useCallback(
@@ -291,12 +332,100 @@ export default function App() {
           transactions: [newTx, ...prev.transactions],
           parties: prev.parties.map((p) => {
             if (p.id !== action.partyId) return p;
-            const nextPaid = Math.min(p.totalAmount, p.paidAmount + action.payAmount);
-            return {
-              ...p,
-              paidAmount: nextPaid,
-              isSettled: nextPaid >= p.totalAmount,
+            const prevHistory = ensurePartyHistory(p);
+            const newEntry: PartyTransaction = {
+              id: `pt-${Date.now()}`,
+              direction: 'gave',
+              amount: action.payAmount,
+              date: getTodayISO(),
+              note: 'পাওনাদার পরিশোধ',
+              isOverBudgetOverride: isOverride || undefined,
+              createdAt: new Date().toISOString(),
             };
+            return recalculatePartyFromHistory(p, [...prevHistory, newEntry]);
+          }),
+        }));
+      } else if (action.kind === 'person_gave') {
+        const newTx: Transaction = {
+          id: `tx-${Date.now()}`,
+          type: 'expense',
+          title: `${action.partyName} (ব্যক্তিগত প্রদান)`,
+          category: 'দেনা-পাওনা',
+          amount: action.amount,
+          date: action.date,
+          note: action.note || undefined,
+          isOverBudgetOverride: isOverride || undefined,
+          createdAt: new Date().toISOString(),
+        };
+        setLedger((prev) => ({
+          ...prev,
+          transactions: [newTx, ...prev.transactions],
+          parties: prev.parties.map((p) => {
+            if (p.id !== action.partyId) return p;
+            const prevHistory = ensurePartyHistory(p);
+            const newEntry: PartyTransaction = {
+              id: `pt-${Date.now()}`,
+              direction: 'gave',
+              amount: action.amount,
+              date: action.date,
+              note: action.note || undefined,
+              isOverBudgetOverride: isOverride || undefined,
+              createdAt: new Date().toISOString(),
+            };
+            return recalculatePartyFromHistory(p, [...prevHistory, newEntry]);
+          }),
+        }));
+      } else if (action.kind === 'add_creditor') {
+        const partyInput = action.partyInput;
+        const baseParty: PartyRecord = {
+          ...partyInput,
+          id: `party-${Date.now()}`,
+          isSettled: partyInput.paidAmount >= partyInput.totalAmount,
+          createdAt: new Date().toISOString(),
+        };
+        const initialHistory = ensurePartyHistory(baseParty).map((item) =>
+          item.direction === 'took' && isOverride ? { ...item, isOverBudgetOverride: true } : item
+        );
+        const newParty: PartyRecord = {
+          ...baseParty,
+          history: initialHistory,
+        };
+        const autoAlarm: AlarmReminder | null = partyInput.alarmEnabled
+          ? {
+              id: `alarm-${Date.now()}`,
+              title: `${partyInput.name}-কে টাকা পরিশোধ`,
+              description: `শেষ তারিখ ${formatDateBn(partyInput.dueDate)} · বাকি ${formatCurrency(
+                partyInput.totalAmount - partyInput.paidAmount
+              )}`,
+              datetime: `${partyInput.dueDate}T${partyInput.alarmTime || '10:00'}`,
+              category: 'creditor',
+              linkedPartyId: newParty.id,
+              soundEnabled: true,
+              isCompleted: false,
+            }
+          : null;
+
+        setLedger((prev) => ({
+          ...prev,
+          parties: [newParty, ...prev.parties],
+          alarms: autoAlarm ? [autoAlarm, ...prev.alarms] : prev.alarms,
+        }));
+      } else if (action.kind === 'person_took') {
+        setLedger((prev) => ({
+          ...prev,
+          parties: prev.parties.map((p) => {
+            if (p.id !== action.partyId) return p;
+            const prevHistory = ensurePartyHistory(p);
+            const newEntry: PartyTransaction = {
+              id: `pt-${Date.now()}`,
+              direction: 'took',
+              amount: action.amount,
+              date: action.date,
+              note: action.note || undefined,
+              isOverBudgetOverride: isOverride || undefined,
+              createdAt: new Date().toISOString(),
+            };
+            return recalculatePartyFromHistory(p, [...prevHistory, newEntry]);
           }),
         }));
       }
@@ -307,15 +436,46 @@ export default function App() {
     [ledger.settings.soundEnabled]
   );
 
-  // Guarded expense submission with Blocker check
+  // Guarded expense submission with Blocker check (includes creditors under Expense)
   const attemptExpenseAction = useCallback(
     (action: PendingExpenseAction) => {
-      const attemptedAmount =
-        action.kind === 'transaction' ? action.payload.amount : action.payAmount;
+      let netExpenseIncrease = 0;
 
-      if (ledger.settings.blockerEnabled) {
+      if (action.kind === 'transaction') {
+        netExpenseIncrease = action.payload.amount;
+      } else if (action.kind === 'pay_creditor') {
+        const target = ledger.parties.find((p) => p.id === action.partyId);
+        const existingOwed =
+          target && target.partyType === 'creditor' && !target.isSettled
+            ? Math.max(0, target.totalAmount - target.paidAmount)
+            : 0;
+        netExpenseIncrease = Math.max(0, action.payAmount - existingOwed);
+      } else if (action.kind === 'person_gave') {
+        const target = ledger.parties.find((p) => p.id === action.partyId);
+        const existingOwed =
+          target && target.partyType === 'creditor' && !target.isSettled
+            ? Math.max(0, target.totalAmount - target.paidAmount)
+            : 0;
+        netExpenseIncrease = Math.max(0, action.amount - existingOwed);
+      } else if (action.kind === 'add_creditor') {
+        netExpenseIncrease = Math.max(
+          0,
+          action.partyInput.totalAmount - action.partyInput.paidAmount
+        );
+      } else if (action.kind === 'person_took') {
+        if (!action.syncToMainLedger) {
+          const target = ledger.parties.find((p) => p.id === action.partyId);
+          const existingReceivable =
+            target && target.partyType === 'debtor' && !target.isSettled
+              ? Math.max(0, target.totalAmount - target.paidAmount)
+              : 0;
+          netExpenseIncrease = Math.max(0, action.amount - existingReceivable);
+        }
+      }
+
+      if (ledger.settings.blockerEnabled && netExpenseIncrease > 0) {
         const maxAllowed = (totalIncome * ledger.settings.blockerThresholdPercent) / 100;
-        const projectedTotal = totalExpense + attemptedAmount;
+        const projectedTotal = totalExpense + netExpenseIncrease;
 
         if (projectedTotal > maxAllowed) {
           const excessAmount = projectedTotal - maxAllowed;
@@ -330,7 +490,7 @@ export default function App() {
             pendingAction: action,
             totalIncome,
             totalExpense,
-            attemptedAmount,
+            attemptedAmount: netExpenseIncrease,
             maxAllowedTotal: maxAllowed,
             excessAmount,
             projectedPercent,
@@ -342,6 +502,7 @@ export default function App() {
       commitExpenseAction(action, false);
     },
     [
+      ledger.parties,
       ledger.settings.blockerEnabled,
       ledger.settings.blockerThresholdPercent,
       ledger.settings.soundEnabled,
@@ -378,25 +539,33 @@ export default function App() {
   };
 
   const handleAddParty = (partyInput: Omit<PartyRecord, 'id' | 'isSettled' | 'createdAt'>) => {
-    const newParty: PartyRecord = {
+    setPartyModalState({ isOpen: false, partyType: 'creditor' });
+
+    if (partyInput.partyType === 'creditor') {
+      attemptExpenseAction({ kind: 'add_creditor', partyInput });
+      return;
+    }
+
+    const baseParty: PartyRecord = {
       ...partyInput,
       id: `party-${Date.now()}`,
       isSettled: partyInput.paidAmount >= partyInput.totalAmount,
       createdAt: new Date().toISOString(),
     };
+    const newParty: PartyRecord = {
+      ...baseParty,
+      history: ensurePartyHistory(baseParty),
+    };
 
     const autoAlarm: AlarmReminder | null = partyInput.alarmEnabled
       ? {
           id: `alarm-${Date.now()}`,
-          title:
-            partyInput.partyType === 'creditor'
-              ? `${partyInput.name}-কে টাকা পরিশোধ`
-              : `${partyInput.name}-এর কাছ থেকে টাকা আদায়`,
+          title: `${partyInput.name}-এর কাছ থেকে টাকা আদায়`,
           description: `শেষ তারিখ ${formatDateBn(partyInput.dueDate)} · বাকি ${formatCurrency(
             partyInput.totalAmount - partyInput.paidAmount
           )}`,
           datetime: `${partyInput.dueDate}T${partyInput.alarmTime || '10:00'}`,
-          category: partyInput.partyType,
+          category: 'debtor',
           linkedPartyId: newParty.id,
           soundEnabled: true,
           isCompleted: false,
@@ -408,7 +577,6 @@ export default function App() {
       parties: [newParty, ...prev.parties],
       alarms: autoAlarm ? [autoAlarm, ...prev.alarms] : prev.alarms,
     }));
-    setPartyModalState({ isOpen: false, partyType: 'creditor' });
     if (ledger.settings.soundEnabled) playSuccessSound();
   };
 
@@ -434,12 +602,16 @@ export default function App() {
     setLedger((prev) => {
       const nextParties = prev.parties.map((p) => {
         if (p.id !== partyId) return p;
-        const nextPaid = Math.min(p.totalAmount, p.paidAmount + amount);
-        return {
-          ...p,
-          paidAmount: nextPaid,
-          isSettled: nextPaid >= p.totalAmount,
+        const prevHistory = ensurePartyHistory(p);
+        const newEntry: PartyTransaction = {
+          id: `pt-${Date.now()}`,
+          direction: p.partyType === 'creditor' ? 'gave' : 'took',
+          amount,
+          date: getTodayISO(),
+          note: p.partyType === 'creditor' ? 'পরিশোধ' : 'আদায়',
+          createdAt: new Date().toISOString(),
         };
+        return recalculatePartyFromHistory(p, [...prevHistory, newEntry]);
       });
 
       const nextTx =
@@ -466,6 +638,105 @@ export default function App() {
     });
 
     if (ledger.settings.soundEnabled) playSuccessSound();
+  };
+
+  const handleAddPersonTransaction = (
+    partyId: string,
+    direction: PersonTxDirection,
+    amount: number,
+    date: string,
+    note: string,
+    syncToMainLedger: boolean
+  ) => {
+    const target = ledger.parties.find((p) => p.id === partyId);
+    if (!target) return;
+
+    if (direction === 'gave' && syncToMainLedger) {
+      attemptExpenseAction({
+        kind: 'person_gave',
+        partyId: target.id,
+        partyName: target.name,
+        amount,
+        date,
+        note: note || undefined,
+      });
+      return;
+    }
+
+    if (direction === 'took' && !syncToMainLedger) {
+      attemptExpenseAction({
+        kind: 'person_took',
+        partyId: target.id,
+        partyName: target.name,
+        amount,
+        date,
+        note: note || undefined,
+        syncToMainLedger: false,
+      });
+      return;
+    }
+
+    setLedger((prev) => {
+      const nextParties = prev.parties.map((p) => {
+        if (p.id !== partyId) return p;
+        const prevHistory = ensurePartyHistory(p);
+        const newEntry: PartyTransaction = {
+          id: `pt-${Date.now()}`,
+          direction,
+          amount,
+          date,
+          note: note || undefined,
+          createdAt: new Date().toISOString(),
+        };
+        return recalculatePartyFromHistory(p, [...prevHistory, newEntry]);
+      });
+
+      const nextTx =
+        direction === 'took' && syncToMainLedger
+          ? [
+              {
+                id: `tx-${Date.now()}`,
+                type: 'income' as const,
+                title: `${target.name} (ব্যক্তিগত গ্রহণ)`,
+                category: 'দেনা-পাওনা',
+                amount,
+                date,
+                note: note || undefined,
+                createdAt: new Date().toISOString(),
+              },
+              ...prev.transactions,
+            ]
+          : prev.transactions;
+
+      return {
+        ...prev,
+        parties: nextParties,
+        transactions: nextTx,
+      };
+    });
+
+    if (ledger.settings.soundEnabled) playSuccessSound();
+  };
+
+  const handleDeletePersonTransaction = (partyId: string, entryId: string) => {
+    setLedger((prev) => ({
+      ...prev,
+      parties: prev.parties.map((p) => {
+        if (p.id !== partyId) return p;
+        const prevHistory = ensurePartyHistory(p);
+        const nextHistory = prevHistory.filter((item) => item.id !== entryId);
+        return recalculatePartyFromHistory(p, nextHistory);
+      }),
+    }));
+  };
+
+  const handleUpdatePartyDueDate = (partyId: string, newDueDate: string) => {
+    setLedger((prev) => ({
+      ...prev,
+      parties: prev.parties.map((p) =>
+        p.id === partyId ? { ...p, dueDate: newDueDate } : p
+      ),
+    }));
   };
 
   const handleTogglePartyAlarm = (partyId: string) => {
@@ -505,6 +776,30 @@ export default function App() {
     if (ledger.settings.soundEnabled) playSuccessSound();
   };
 
+  const handleUpdateAlarm = (
+    id: string,
+    updates: Partial<Omit<AlarmReminder, 'id'>> & { resetSchedule?: boolean }
+  ) => {
+    const { resetSchedule, ...rest } = updates;
+    setLedger((prev) => ({
+      ...prev,
+      alarms: prev.alarms.map((a) => {
+        if (a.id !== id) return a;
+        return {
+          ...a,
+          ...rest,
+          ...(resetSchedule
+            ? {
+                snoozedUntil: undefined,
+                lastTriggeredAt: undefined,
+              }
+            : {}),
+        };
+      }),
+    }));
+    if (ledger.settings.soundEnabled) playSuccessSound();
+  };
+
   const handleToggleAlarmComplete = (id: string) => {
     setLedger((prev) => ({
       ...prev,
@@ -521,38 +816,123 @@ export default function App() {
     }));
   };
 
-  const handleTriggerTestAlarm = () => {
+  const handleTriggerTestAlarm = (specificAlarm?: AlarmReminder) => {
+    unlockAlarmAudio();
+    const validAlarm =
+      specificAlarm && typeof specificAlarm === 'object' && 'title' in specificAlarm
+        ? specificAlarm
+        : undefined;
     const sampleAlarm: AlarmReminder =
+      validAlarm ||
       ledger.alarms.find((a) => !a.isCompleted) || {
         id: 'test-alarm',
         title: 'বাজেট ও লেনদেন রিমাইন্ডার অ্যালার্ম',
         description: `আপনার বর্তমান ব্যালেন্স ${formatCurrency(remainingBalance)} এবং মেয়াদ ${formatDateBn(
           ledger.settings.periodEndDate
         )} পর্যন্ত।`,
-        datetime: new Date().toISOString().slice(0, 16),
+        datetime: toLocalDateTimeInput(),
         category: 'budget',
         soundEnabled: true,
         isCompleted: false,
       };
 
-    if (ledger.settings.soundEnabled) {
-      playAlarmSound();
-    }
     setActiveAlarmPopup(sampleAlarm);
   };
 
-  const handleSnoozeAlarm = (alarmId: string) => {
-    const snoozeUntil = new Date(Date.now() + 10 * 60 * 1000).toISOString();
-    setLedger((prev) => ({
-      ...prev,
-      alarms: prev.alarms.map((a) =>
-        a.id === alarmId ? { ...a, snoozedUntil: snoozeUntil } : a
-      ),
-    }));
+  const handleSnoozeAlarm = (alarmId: string, minutes: number) => {
+    stopFiredAlarmLoop();
+    const snoozeUntil = new Date(Date.now() + minutes * 60 * 1000).toISOString();
+    const nextLocalDatetime = addMinutesToLocalDateTime(minutes);
+
+    setLedger((prev) => {
+      const exists = prev.alarms.some((a) => a.id === alarmId);
+      if (exists) {
+        return {
+          ...prev,
+          alarms: prev.alarms.map((a) =>
+            a.id === alarmId
+              ? {
+                  ...a,
+                  isCompleted: false,
+                  snoozedUntil: snoozeUntil,
+                  lastTriggeredAt: undefined,
+                }
+              : a
+          ),
+        };
+      }
+      if (activeAlarmPopup) {
+        const savedAlarm: AlarmReminder = {
+          ...activeAlarmPopup,
+          id: `alarm-${Date.now()}`,
+          datetime: nextLocalDatetime,
+          isCompleted: false,
+          snoozedUntil: undefined,
+          lastTriggeredAt: undefined,
+        };
+        return {
+          ...prev,
+          alarms: [savedAlarm, ...prev.alarms],
+        };
+      }
+      return prev;
+    });
     setActiveAlarmPopup(null);
+    if (ledger.settings.soundEnabled) playSuccessSound();
+  };
+
+  const handleReAlarmUpdateFromPopup = (
+    alarmId: string,
+    updates: {
+      title: string;
+      description: string;
+      datetime: string;
+      soundEnabled: boolean;
+    }
+  ) => {
+    stopFiredAlarmLoop();
+    setLedger((prev) => {
+      const exists = prev.alarms.some((a) => a.id === alarmId);
+      if (exists) {
+        return {
+          ...prev,
+          alarms: prev.alarms.map((a) =>
+            a.id === alarmId
+              ? {
+                  ...a,
+                  title: updates.title,
+                  description: updates.description,
+                  datetime: updates.datetime,
+                  soundEnabled: updates.soundEnabled,
+                  isCompleted: false,
+                  snoozedUntil: undefined,
+                  lastTriggeredAt: undefined,
+                }
+              : a
+          ),
+        };
+      }
+      const newAlarm: AlarmReminder = {
+        id: `alarm-${Date.now()}`,
+        title: updates.title,
+        description: updates.description,
+        datetime: updates.datetime,
+        category: activeAlarmPopup?.category || 'custom',
+        linkedPartyId: activeAlarmPopup?.linkedPartyId,
+        soundEnabled: updates.soundEnabled,
+        isCompleted: false,
+      };
+      return {
+        ...prev,
+        alarms: [newAlarm, ...prev.alarms],
+      };
+    });
+    setActiveAlarmPopup(null);
+    if (ledger.settings.soundEnabled) playSuccessSound();
   };
 
   const handleCompleteAlarmFromPopup = (alarmId: string) => {
+    stopFiredAlarmLoop();
     setLedger((prev) => ({
       ...prev,
       alarms: prev.alarms.map((a) =>
@@ -593,7 +973,7 @@ export default function App() {
             onClick={() => setActiveTab('overview')}
             className="text-lg md:text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
           >
-            হিসাব সাথী
+            TakaLog
           </button>
 
           {/* Zone 2: Desktop Nav Links */}
@@ -679,25 +1059,29 @@ export default function App() {
                 transactions={ledger.transactions}
                 parties={ledger.parties}
                 settings={ledger.settings}
-                totalIncome={totalIncome}
-                totalExpense={totalExpense}
-                totalPayable={totalPayable}
-                totalReceivable={totalReceivable}
+                period={period}
+                anchorDate={anchorDate}
+                onChangePeriod={setPeriod}
+                onChangeAnchorDate={setAnchorDate}
                 onOpenAddTransaction={(type) => setTxModalState({ isOpen: true, type })}
                 onOpenCalculator={() => setIsCalculatorOpen(true)}
                 onNavigateTab={setActiveTab}
                 onLoadSampleData={handleLoadSampleData}
-                onTriggerTestAlarm={handleTriggerTestAlarm}
+                onTriggerTestAlarm={() => handleTriggerTestAlarm()}
               />
             )}
 
             {activeTab === 'transactions' && (
               <TransactionsSection
                 transactions={ledger.transactions}
-                totalIncome={totalIncome}
-                totalExpense={totalExpense}
+                parties={ledger.parties}
+                period={period}
+                anchorDate={anchorDate}
+                onChangePeriod={setPeriod}
+                onChangeAnchorDate={setAnchorDate}
                 onOpenAddTransaction={(type) => setTxModalState({ isOpen: true, type })}
                 onDeleteTransaction={handleDeleteTransaction}
+                onOpenPersonLedger={(party) => setActivePersonId(party.id)}
                 onOpenCalculator={() => setIsCalculatorOpen(true)}
               />
             )}
@@ -709,6 +1093,7 @@ export default function App() {
                 totalReceivable={totalReceivable}
                 onOpenAddParty={(partyType) => setPartyModalState({ isOpen: true, partyType })}
                 onOpenSettleParty={(party) => setSettlingParty(party)}
+                onOpenPersonLedger={(party) => setActivePersonId(party.id)}
                 onTogglePartyAlarm={handleTogglePartyAlarm}
                 onDeleteParty={handleDeleteParty}
               />
@@ -722,6 +1107,7 @@ export default function App() {
                 totalExpense={totalExpense}
                 onUpdateSettings={handleUpdateSettings}
                 onAddAlarm={handleAddAlarm}
+                onUpdateAlarm={handleUpdateAlarm}
                 onToggleAlarmComplete={handleToggleAlarmComplete}
                 onDeleteAlarm={handleDeleteAlarm}
                 onTriggerTestAlarm={handleTriggerTestAlarm}
@@ -795,6 +1181,16 @@ export default function App() {
         onConfirm={handleSettlePartyConfirm}
       />
 
+      <PersonLedgerModal
+        party={activePersonParty}
+        remainingBalance={remainingBalance}
+        blockerEnabled={ledger.settings.blockerEnabled}
+        onClose={() => setActivePersonId(null)}
+        onAddPersonTransaction={handleAddPersonTransaction}
+        onDeletePersonTransaction={handleDeletePersonTransaction}
+        onUpdateDueDate={handleUpdatePartyDueDate}
+      />
+
       <BlockerPermissionModal
         blocker={blockerPrompt}
         onCancel={() => setBlockerPrompt(null)}
@@ -811,8 +1207,13 @@ export default function App() {
 
       <AlarmNotificationModal
         alarm={activeAlarmPopup}
-        onDismiss={() => setActiveAlarmPopup(null)}
+        soundEnabled={ledger.settings.soundEnabled}
+        onDismiss={() => {
+          stopFiredAlarmLoop();
+          setActiveAlarmPopup(null);
+        }}
         onSnooze={handleSnoozeAlarm}
+        onReAlarmUpdate={handleReAlarmUpdateFromPopup}
         onComplete={handleCompleteAlarmFromPopup}
       />
 

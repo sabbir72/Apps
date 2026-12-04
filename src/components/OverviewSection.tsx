@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   ArrowDownLeft,
   ArrowUpRight,
+  BarChart3,
   BellRing,
   Calculator,
   CalendarClock,
@@ -16,15 +17,22 @@ import {
 } from 'lucide-react';
 import type { BudgetSettings, PartyRecord, Transaction } from '../types/finance';
 import { formatCurrency, formatDateBn, getDeadlineStatus } from '../utils/formatters';
+import {
+  computePeriodSummary,
+  getPeriodRange,
+  isDateInRange,
+  type TimePeriod,
+} from '../utils/periodFilter';
+import { TimeframeBar } from './TimeframeBar';
 
 interface OverviewSectionProps {
   transactions: Transaction[];
   parties: PartyRecord[];
   settings: BudgetSettings;
-  totalIncome: number;
-  totalExpense: number;
-  totalPayable: number;
-  totalReceivable: number;
+  period: TimePeriod;
+  anchorDate: string;
+  onChangePeriod: (period: TimePeriod) => void;
+  onChangeAnchorDate: (dateISO: string) => void;
   onOpenAddTransaction: (type: 'income' | 'expense') => void;
   onOpenCalculator: () => void;
   onNavigateTab: (tab: 'overview' | 'transactions' | 'parties' | 'alarms') => void;
@@ -36,38 +44,165 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
   transactions,
   parties,
   settings,
-  totalIncome,
-  totalExpense,
-  totalPayable,
-  totalReceivable,
+  period,
+  anchorDate,
+  onChangePeriod,
+  onChangeAnchorDate,
   onOpenAddTransaction,
   onOpenCalculator,
   onNavigateTab,
   onLoadSampleData,
   onTriggerTestAlarm,
 }) => {
-  const balance = totalIncome - totalExpense;
-  const isOverBudget = totalExpense > totalIncome && (totalIncome > 0 || totalExpense > 0);
-  const spendPercent = totalIncome > 0 ? Math.round((totalExpense / totalIncome) * 100) : totalExpense > 0 ? 100 : 0;
+  const activeSummary = useMemo(
+    () => computePeriodSummary(transactions, parties, period, anchorDate),
+    [transactions, parties, period, anchorDate]
+  );
+
+  const daySummary = useMemo(
+    () => computePeriodSummary(transactions, parties, 'day', anchorDate),
+    [transactions, parties, anchorDate]
+  );
+  const weekSummary = useMemo(
+    () => computePeriodSummary(transactions, parties, 'week', anchorDate),
+    [transactions, parties, anchorDate]
+  );
+  const monthSummary = useMemo(
+    () => computePeriodSummary(transactions, parties, 'month', anchorDate),
+    [transactions, parties, anchorDate]
+  );
+  const yearSummary = useMemo(
+    () => computePeriodSummary(transactions, parties, 'year', anchorDate),
+    [transactions, parties, anchorDate]
+  );
+  const allTimeSummary = useMemo(
+    () => computePeriodSummary(transactions, parties, 'all', anchorDate),
+    [transactions, parties, anchorDate]
+  );
+
+  const range = useMemo(() => getPeriodRange(period, anchorDate), [period, anchorDate]);
+
+  const categoryBreakdown = useMemo(() => {
+    const periodTxs =
+      period === 'all'
+        ? transactions
+        : transactions.filter((t) => isDateInRange(t.date, range.startDate, range.endDate));
+
+    const expenseMap = new Map<string, number>();
+    const incomeMap = new Map<string, number>();
+
+    periodTxs.forEach((tx) => {
+      if (tx.type === 'expense') {
+        expenseMap.set(tx.category, (expenseMap.get(tx.category) || 0) + tx.amount);
+      } else {
+        incomeMap.set(tx.category, (incomeMap.get(tx.category) || 0) + tx.amount);
+      }
+    });
+
+    if (activeSummary.payable > 0) {
+      expenseMap.set('পাওনাদার (বকেয়া)', (expenseMap.get('পাওনাদার (বকেয়া)') || 0) + activeSummary.payable);
+    }
+
+    const expenses = Array.from(expenseMap.entries())
+      .map(([name, amount]) => ({ name, amount }))
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, 5);
+
+    const incomes = Array.from(incomeMap.entries())
+      .map(([name, amount]) => ({ name, amount }))
+      .sort((a, b) => b.amount - a.amount)
+      .slice(0, 5);
+
+    return { expenses, incomes };
+  }, [transactions, period, range, activeSummary.payable]);
+
+  const balance = activeSummary.balance;
+  const isOverBudget =
+    activeSummary.totalExpense > activeSummary.income &&
+    (activeSummary.income > 0 || activeSummary.totalExpense > 0);
+  const spendPercent =
+    activeSummary.income > 0
+      ? Math.round((activeSummary.totalExpense / activeSummary.income) * 100)
+      : activeSummary.totalExpense > 0
+      ? 100
+      : 0;
   const clampedBarPercent = Math.min(spendPercent, 100);
 
   const periodStatus = getDeadlineStatus(settings.periodEndDate);
   const effectiveDaysLeft = Math.max(periodStatus.daysLeft, 1);
-  const dailySafeBudget = balance > 0 ? Math.floor(balance / effectiveDaysLeft) : 0;
+  const dailySafeBudget = allTimeSummary.balance > 0 ? Math.floor(allTimeSummary.balance / effectiveDaysLeft) : 0;
 
   const activeParties = parties
     .filter((p) => !p.isSettled && p.totalAmount > p.paidAmount)
     .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
 
-  const recentTransactions = [...transactions]
-    .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
-    .slice(0, 5);
+  const recentTransactions = useMemo(() => {
+    const base =
+      period === 'all'
+        ? transactions
+        : transactions.filter((t) => isDateInRange(t.date, range.startDate, range.endDate));
+    return [...base]
+      .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt))
+      .slice(0, 5);
+  }, [transactions, period, range]);
 
   const isCompletelyEmpty = transactions.length === 0 && parties.length === 0;
 
+  const summaryTiles: {
+    id: TimePeriod;
+    title: string;
+    subtitle: string;
+    summary: typeof daySummary;
+    accentClass: string;
+  }[] = [
+    {
+      id: 'day',
+      title: 'দৈনিক হিসাব',
+      subtitle: 'নির্বাচিত দিন',
+      summary: daySummary,
+      accentClass: 'bg-sky-50 border-sky-200 text-sky-950',
+    },
+    {
+      id: 'week',
+      title: 'সাপ্তাহিক হিসাব',
+      subtitle: 'চলতি সপ্তাহ',
+      summary: weekSummary,
+      accentClass: 'bg-teal-50 border-teal-200 text-teal-950',
+    },
+    {
+      id: 'month',
+      title: 'মাসিক হিসাব',
+      subtitle: 'চলতি মাস',
+      summary: monthSummary,
+      accentClass: 'bg-indigo-50 border-indigo-200 text-indigo-950',
+    },
+    {
+      id: 'year',
+      title: 'বাৎসরিক হিসাব',
+      subtitle: 'চলতি বছর',
+      summary: yearSummary,
+      accentClass: 'bg-violet-50 border-violet-200 text-violet-950',
+    },
+    {
+      id: 'all',
+      title: 'সর্বমোট সামারি',
+      subtitle: 'সব সময়ের হিসাব',
+      summary: allTimeSummary,
+      accentClass: 'bg-emerald-50 border-emerald-200 text-emerald-950',
+    },
+  ];
+
   return (
     <div className="space-y-6">
-      {/* Main Hero Balance & Budget Limitation Card */}
+      {/* Period Selector Bar */}
+      <TimeframeBar
+        period={period}
+        anchorDate={anchorDate}
+        onChangePeriod={onChangePeriod}
+        onChangeAnchorDate={onChangeAnchorDate}
+      />
+
+      {/* Main Hero Balance & 4 Metric Cards for Selected Timeframe */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
         <div
           className={`lg:col-span-7 rounded-3xl p-6 text-white shadow-lg transition-colors ${
@@ -79,13 +214,14 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
           <div className="flex items-start justify-between gap-4">
             <div>
               <p className="text-sm font-medium text-white/85">
-                অবশিষ্ট ব্যালেন্স (মোট আয় - মোট ব্যয়)
+                {activeSummary.label} · ব্যালেন্স (আয় - ব্যয় ও পাওনাদার)
               </p>
               <h2 className="mt-1.5 text-3xl sm:text-4xl font-bold font-mono-num tracking-tight">
                 {formatCurrency(balance)}
               </h2>
               <p className="mt-2 text-xs sm:text-sm text-white/90">
-                আয়ের {spendPercent}% ব্যয় হয়েছে · সময়সীমা {formatDateBn(settings.periodEndDate)} পর্যন্ত
+                আয়ের {spendPercent}% ব্যয় ও পাওনাদারে যুক্ত
+                {period !== 'all' && ` · সর্বমোট ব্যালেন্স: ${formatCurrency(allTimeSummary.balance)}`}
               </p>
             </div>
             <div className="shrink-0 flex flex-col items-end gap-1.5">
@@ -123,7 +259,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
               <span>
                 {periodStatus.urgency === 'overdue'
                   ? 'বাজেট মেয়াদ শেষ হয়েছে'
-                  : `${periodStatus.label} · দৈনিক সীমা ${formatCurrency(dailySafeBudget)}`}
+                  : `মেয়াদ ${formatDateBn(settings.periodEndDate)} পর্যন্ত · দৈনিক সীমা ${formatCurrency(dailySafeBudget)}`}
               </span>
               {isOverBudget && (
                 <span className="font-semibold text-amber-200">
@@ -162,7 +298,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
           </div>
         </div>
 
-        {/* 4 Colorful Summary Cards */}
+        {/* 4 Colorful Summary Cards for Selected Timeframe */}
         <div className="lg:col-span-5 grid grid-cols-2 gap-3.5">
           <button
             type="button"
@@ -178,8 +314,13 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
             <div className="mt-3">
               <p className="text-xs font-medium text-emerald-800">মোট আয়</p>
               <p className="text-xl sm:text-2xl font-bold text-emerald-950 font-mono-num mt-0.5 truncate">
-                {formatCurrency(totalIncome)}
+                {formatCurrency(activeSummary.income)}
               </p>
+              {period !== 'all' && (
+                <p className="text-[11px] text-emerald-700 mt-0.5 truncate">
+                  সর্বমোট {formatCurrency(allTimeSummary.income)}
+                </p>
+              )}
             </div>
           </button>
 
@@ -195,9 +336,12 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
               <span className="text-xs font-medium text-rose-700">ব্যয় খাতা</span>
             </div>
             <div className="mt-3">
-              <p className="text-xs font-medium text-rose-800">মোট ব্যয়</p>
+              <p className="text-xs font-medium text-rose-800">ব্যয় (পাওনাদারসহ)</p>
               <p className="text-xl sm:text-2xl font-bold text-rose-950 font-mono-num mt-0.5 truncate">
-                {formatCurrency(totalExpense)}
+                {formatCurrency(activeSummary.totalExpense)}
+              </p>
+              <p className="text-[11px] text-rose-700 mt-0.5 truncate">
+                নগদ {formatCurrency(activeSummary.cashExpense)} · পাওনাদার {formatCurrency(activeSummary.payable)}
               </p>
             </div>
           </button>
@@ -211,13 +355,18 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
               <span className="w-10 h-10 rounded-2xl bg-amber-600 text-white flex items-center justify-center shadow-sm">
                 <ArrowUpRight className="w-5 h-5" />
               </span>
-              <span className="text-xs font-medium text-amber-800">দিতে হবে</span>
+              <span className="text-xs font-medium text-amber-800">ব্যয়ে যুক্ত</span>
             </div>
             <div className="mt-3">
-              <p className="text-xs font-medium text-amber-900">মোট পাওনাদার</p>
+              <p className="text-xs font-medium text-amber-900">পাওনাদার</p>
               <p className="text-xl sm:text-2xl font-bold text-amber-950 font-mono-num mt-0.5 truncate">
-                {formatCurrency(totalPayable)}
+                {formatCurrency(activeSummary.payable)}
               </p>
+              {period !== 'all' && (
+                <p className="text-[11px] text-amber-800 mt-0.5 truncate">
+                  সর্বমোট {formatCurrency(allTimeSummary.payable)}
+                </p>
+              )}
             </div>
           </button>
 
@@ -233,16 +382,21 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
               <span className="text-xs font-medium text-indigo-700">পাবো</span>
             </div>
             <div className="mt-3">
-              <p className="text-xs font-medium text-indigo-900">মোট দেনাদার</p>
+              <p className="text-xs font-medium text-indigo-900">দেনাদার</p>
               <p className="text-xl sm:text-2xl font-bold text-indigo-950 font-mono-num mt-0.5 truncate">
-                {formatCurrency(totalReceivable)}
+                {formatCurrency(activeSummary.receivable)}
               </p>
+              {period !== 'all' && (
+                <p className="text-[11px] text-indigo-700 mt-0.5 truncate">
+                  সর্বমোট {formatCurrency(allTimeSummary.receivable)}
+                </p>
+              )}
             </div>
           </button>
         </div>
       </div>
 
-      {/* Empty State Onboarding Banner (only when no entries exist) */}
+      {/* Empty State Onboarding Banner */}
       {isCompletelyEmpty && (
         <div className="rounded-3xl bg-gradient-to-r from-violet-600 to-indigo-600 p-5 sm:p-6 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-md">
           <div>
@@ -260,6 +414,151 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
             নমুনা হিসাব লোড করুন
           </button>
         </div>
+      )}
+
+      {/* Dashboard Total Summary Matrix: Day / Week / Month / Year / All-Time */}
+      <section className="rounded-3xl bg-white border border-slate-200 p-5 sm:p-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+          <div>
+            <h3 className="text-lg font-bold text-slate-900">
+              দৈনিক, সাপ্তাহিক, মাসিক, বাৎসরিক ও সর্বমোট সামারি
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              যেকোনো সময়ের কার্ডে চাপ দিলে উপরের হিসাব সেই অনুযায়ী ফিল্টার হবে
+            </p>
+          </div>
+          <div className="text-xs font-semibold text-emerald-700">
+            নিট অবস্থান (হাতে আছে + দেনাদার):{' '}
+            <span className="font-mono-num text-sm font-bold">
+              {formatCurrency(allTimeSummary.balance + allTimeSummary.receivable)}
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          {summaryTiles.map((tile) => {
+            const isSelected = period === tile.id;
+            return (
+              <button
+                key={tile.id}
+                type="button"
+                onClick={() => onChangePeriod(tile.id)}
+                className={`text-left rounded-2xl border p-4 transition-all ${tile.accentClass} ${
+                  isSelected ? 'ring-2 ring-slate-900 shadow-sm' : 'hover:brightness-95'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-sm font-bold">{tile.title}</span>
+                  <span className="text-[11px] opacity-75">{tile.summary.txCount}টি</span>
+                </div>
+                <p className="text-[11px] opacity-75 truncate mt-0.5">{tile.subtitle}</p>
+
+                <div className="mt-3 space-y-1 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="opacity-80">আয়:</span>
+                    <span className="font-bold font-mono-num text-emerald-700">
+                      + {formatCurrency(tile.summary.income)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="opacity-80">ব্যয়:</span>
+                    <span className="font-bold font-mono-num text-rose-700">
+                      - {formatCurrency(tile.summary.totalExpense)}
+                    </span>
+                  </div>
+                  <div className="pt-1.5 border-t border-black/10 flex items-center justify-between">
+                    <span className="font-semibold">নিট:</span>
+                    <span
+                      className={`font-bold font-mono-num ${
+                        tile.summary.balance < 0 ? 'text-rose-700' : 'text-slate-900'
+                      }`}
+                    >
+                      {formatCurrency(tile.summary.balance)}
+                    </span>
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Category Breakdown for Selected Period */}
+      {(categoryBreakdown.incomes.length > 0 || categoryBreakdown.expenses.length > 0) && (
+        <section className="rounded-3xl bg-white border border-slate-200 p-5 sm:p-6">
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <div className="flex items-center gap-2">
+              <BarChart3 className="w-5 h-5 text-indigo-600" />
+              <h3 className="text-base sm:text-lg font-bold text-slate-900">
+                ক্যাটাগরি অনুযায়ী সামারি ({activeSummary.label})
+              </h3>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            {/* Income Categories */}
+            <div className="space-y-3">
+              <p className="text-xs font-bold text-emerald-800">আয়ের উৎস</p>
+              {categoryBreakdown.incomes.length === 0 ? (
+                <p className="text-xs text-slate-500">এই সময়ে কোনো আয় নেই</p>
+              ) : (
+                categoryBreakdown.incomes.map((cat) => {
+                  const pct =
+                    activeSummary.income > 0
+                      ? Math.round((cat.amount / activeSummary.income) * 100)
+                      : 0;
+                  return (
+                    <div key={cat.name} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs font-medium">
+                        <span className="text-slate-800">{cat.name}</span>
+                        <span className="font-mono-num font-bold text-emerald-700">
+                          {formatCurrency(cat.amount)} ({pct}%)
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-emerald-100 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-emerald-600"
+                          style={{ width: `${Math.max(4, pct)}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Expense Categories */}
+            <div className="space-y-3">
+              <p className="text-xs font-bold text-rose-800">ব্যয় ও পাওনাদার খাত</p>
+              {categoryBreakdown.expenses.length === 0 ? (
+                <p className="text-xs text-slate-500">এই সময়ে কোনো ব্যয় নেই</p>
+              ) : (
+                categoryBreakdown.expenses.map((cat) => {
+                  const pct =
+                    activeSummary.totalExpense > 0
+                      ? Math.round((cat.amount / activeSummary.totalExpense) * 100)
+                      : 0;
+                  return (
+                    <div key={cat.name} className="space-y-1">
+                      <div className="flex items-center justify-between text-xs font-medium">
+                        <span className="text-slate-800">{cat.name}</span>
+                        <span className="font-mono-num font-bold text-rose-700">
+                          {formatCurrency(cat.amount)} ({pct}%)
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-rose-100 overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-rose-600"
+                          style={{ width: `${Math.max(4, pct)}%` }}
+                        />
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </section>
       )}
 
       {/* Split Content: Date Limitations & Recent Transactions */}
@@ -343,7 +642,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
                         {party.name}
                       </p>
                       <p className="text-xs mt-0.5 text-slate-600 truncate">
-                        {isCreditor ? 'পাওনাদার (দিতে হবে)' : 'দেনাদার (পাবো)'} · {formatDateBn(party.dueDate)} ·{' '}
+                        {isCreditor ? 'পাওনাদার (ব্যয়ে যুক্ত)' : 'দেনাদার (পাবো)'} · {formatDateBn(party.dueDate)} ·{' '}
                         <span className="font-semibold">{status.shortLabel}</span>
                       </p>
                     </div>
@@ -362,13 +661,13 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
           </div>
         </section>
 
-        {/* Recent Transactions Panel */}
+        {/* Recent Transactions Panel for Active Period */}
         <section className="lg:col-span-6 rounded-3xl bg-white border border-slate-200 p-5 sm:p-6">
           <div className="flex items-center justify-between gap-3 mb-4">
             <div>
               <h3 className="text-lg font-bold text-slate-900">সাম্প্রতিক আয় ও ব্যয়</h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                সর্বশেষ হিসাবের তালিকা ও ক্যালকুলেশন
+                {activeSummary.label}-এর সর্বশেষ লেনদেন
               </p>
             </div>
             <button
@@ -383,7 +682,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
           {recentTransactions.length === 0 ? (
             <div className="rounded-2xl bg-slate-50 border border-slate-200/70 p-6 text-center">
               <p className="text-sm font-medium text-slate-600">
-                এখনো কোনো আয় বা ব্যয় যোগ করা হয়নি
+                এই সময়ে কোনো আয় বা ব্যয় যোগ করা হয়নি
               </p>
               <button
                 type="button"
@@ -391,7 +690,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
                 className="mt-3 min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold px-4 py-2 hover:bg-emerald-700"
               >
                 <Plus className="w-4 h-4" />
-                প্রথম আয় যোগ করুন
+                নতুন আয় যোগ করুন
               </button>
             </div>
           ) : (

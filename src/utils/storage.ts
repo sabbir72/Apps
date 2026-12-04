@@ -109,6 +109,32 @@ export function createSampleLedger(workspaceId: string): LedgerState {
         alarmEnabled: true,
         alarmTime: '10:00',
         isSettled: false,
+        history: [
+          {
+            id: 'pt-1',
+            direction: 'took',
+            amount: 4000,
+            date: yesterday,
+            note: 'মাসিক চাল ও তেল বাকি নেওয়া',
+            createdAt: new Date(Date.now() - 86400000).toISOString(),
+          },
+          {
+            id: 'pt-2',
+            direction: 'took',
+            amount: 2500,
+            date: today,
+            note: 'অতিরিক্ত নিত্যপণ্য',
+            createdAt: new Date(Date.now() - 3600000).toISOString(),
+          },
+          {
+            id: 'pt-3',
+            direction: 'gave',
+            amount: 2000,
+            date: today,
+            note: 'আংশিক পরিশোধ করা হয়েছে',
+            createdAt: new Date().toISOString(),
+          },
+        ],
         createdAt: new Date().toISOString(),
       },
       {
@@ -123,6 +149,16 @@ export function createSampleLedger(workspaceId: string): LedgerState {
         alarmEnabled: true,
         alarmTime: '18:00',
         isSettled: false,
+        history: [
+          {
+            id: 'pt-4',
+            direction: 'took',
+            amount: 10000,
+            date: yesterday,
+            note: 'হ্যান্ডলোন নেওয়া হয়েছিল',
+            createdAt: new Date().toISOString(),
+          },
+        ],
         createdAt: new Date().toISOString(),
       },
       {
@@ -137,6 +173,24 @@ export function createSampleLedger(workspaceId: string): LedgerState {
         alarmEnabled: true,
         alarmTime: `${hh}:${mm}`,
         isSettled: false,
+        history: [
+          {
+            id: 'pt-5',
+            direction: 'gave',
+            amount: 8000,
+            date: yesterday,
+            note: 'ব্যবসায়িক কাজে ধার দেওয়া',
+            createdAt: new Date(Date.now() - 86400000).toISOString(),
+          },
+          {
+            id: 'pt-6',
+            direction: 'took',
+            amount: 3000,
+            date: today,
+            note: 'প্রথম কিস্তি ফেরত দিয়েছেন',
+            createdAt: new Date().toISOString(),
+          },
+        ],
         createdAt: new Date().toISOString(),
       },
       {
@@ -151,6 +205,16 @@ export function createSampleLedger(workspaceId: string): LedgerState {
         alarmEnabled: true,
         alarmTime: '11:30',
         isSettled: false,
+        history: [
+          {
+            id: 'pt-7',
+            direction: 'gave',
+            amount: 4500,
+            date: yesterday,
+            note: 'নগদ ধার দেওয়া',
+            createdAt: new Date().toISOString(),
+          },
+        ],
         createdAt: new Date().toISOString(),
       },
     ],

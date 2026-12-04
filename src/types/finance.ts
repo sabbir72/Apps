@@ -14,6 +14,18 @@ export interface Transaction {
 
 export type PartyType = 'creditor' | 'debtor';
 
+export type PersonTxDirection = 'gave' | 'took';
+
+export interface PartyTransaction {
+  id: string;
+  direction: PersonTxDirection; // 'gave' = আমি দিয়েছি, 'took' = আমি নিয়েছি
+  amount: number;
+  date: string; // YYYY-MM-DD
+  note?: string;
+  isOverBudgetOverride?: boolean;
+  createdAt: string;
+}
+
 export interface PartyRecord {
   id: string;
   partyType: PartyType; // 'creditor' = পাওনাদার (I owe them), 'debtor' = দেনাদার (They owe me)
@@ -26,6 +38,7 @@ export interface PartyRecord {
   alarmEnabled: boolean;
   alarmTime?: string; // HH:mm
   isSettled: boolean;
+  history?: PartyTransaction[];
   createdAt: string;
 }
 
@@ -68,6 +81,27 @@ export type PendingExpenseAction =
       partyId: string;
       partyName: string;
       payAmount: number;
+    }
+  | {
+      kind: 'person_gave';
+      partyId: string;
+      partyName: string;
+      amount: number;
+      date: string;
+      note?: string;
+    }
+  | {
+      kind: 'add_creditor';
+      partyInput: Omit<PartyRecord, 'id' | 'isSettled' | 'createdAt'>;
+    }
+  | {
+      kind: 'person_took';
+      partyId: string;
+      partyName: string;
+      amount: number;
+      date: string;
+      note?: string;
+      syncToMainLedger: boolean;
     };
 
 export interface BlockerPromptState {

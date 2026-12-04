@@ -2,10 +2,65 @@
 <html lang="bn">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      (function () {
+        try {
+          var ownDesc = Object.getOwnPropertyDescriptor(window, 'fetch');
+          var proto = Object.getPrototypeOf(window);
+          var protoDesc = proto ? Object.getOwnPropertyDescriptor(proto, 'fetch') : null;
+          var desc = ownDesc || protoDesc;
+          if (desc && desc.get && !desc.set) {
+            var currentFetch = window.fetch.bind(window);
+            Object.defineProperty(window, 'fetch', {
+              configurable: true,
+              enumerable: true,
+              get: function () {
+                return currentFetch;
+              },
+              set: function (nextFetch) {
+                currentFetch = nextFetch;
+              },
+            });
+          }
+        } catch (e) {}
+
+        function isExtensionSource(str) {
+          return (
+            typeof str === 'string' &&
+            (str.indexOf('chrome-extension://') !== -1 || str.indexOf('moz-extension://') !== -1)
+          );
+        }
+
+        window.addEventListener(
+          'error',
+          function (event) {
+            var stack = event && event.error && event.error.stack ? String(event.error.stack) : '';
+            if (isExtensionSource(event.filename) || isExtensionSource(stack)) {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+            }
+          },
+          true
+        );
+
+        window.addEventListener(
+          'unhandledrejection',
+          function (event) {
+            var reason = event && event.reason;
+            var stack = reason && reason.stack ? String(reason.stack) : String(reason || '');
+            if (isExtensionSource(stack)) {
+              event.preventDefault();
+              event.stopImmediatePropagation();
+            }
+          },
+          true
+        );
+      })();
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <title>হিসাব সাথী — আয়-ব্যয় ও দেনা-পাওনা খাতা</title>
+    <title>TakaLog — আয়-ব্যয় ও দেনা-পাওনা খাতা</title>
     <meta name="description" content="আয়-ব্যয়, ক্যালকুলেটর, পাওনাদার ও দেনাদার হিসাব, সময়সীমা অ্যালার্ম এবং স্মার্ট ব্যয়-ব্লকার সমৃদ্ধ অনলাইন মোবাইল হিসাব অ্যাপ।" />
-    <meta property="og:title" content="হিসাব সাথী — আয়-ব্যয় ও দেনা-পাওনা খাতা" />
+    <meta property="og:title" content="TakaLog — আয়-ব্যয় ও দেনা-পাওনা খাতা" />
     <meta property="og:description" content="আয়-ব্যয়, ক্যালকুলেটর, পাওনাদার ও দেনাদার হিসাব, সময়সীমা অ্যালার্ম এবং স্মার্ট ব্যয়-ব্লকার সমৃদ্ধ অনলাইন মোবাইল হিসাব অ্যাপ।" />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -13,7 +68,7 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta name="apple-mobile-web-app-title" content="হিসাব সাথী" />
+    <meta name="apple-mobile-web-app-title" content="TakaLog" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />

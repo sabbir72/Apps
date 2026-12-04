@@ -1,9 +1,12 @@
 let audioCtx: AudioContext | null = null;
+let activeAlarmInterval: number | null = null;
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
   try {
-    const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    const Ctx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctx) return null;
     if (!audioCtx) {
       audioCtx = new Ctx();
@@ -17,29 +20,105 @@ function getAudioContext(): AudioContext | null {
   }
 }
 
-export function playAlarmSound(): void {
+export function unlockAlarmAudio(): void {
   const ctx = getAudioContext();
   if (!ctx) return;
+  try {
+    if (ctx.state === 'suspended') {
+      void ctx.resume();
+    }
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(ctx.currentTime);
+    osc.stop(ctx.currentTime + 0.01);
+  } catch {
+    // Ignore unlock errors
+  }
+}
+
+export function playAlarmSound(): boolean {
+  const ctx = getAudioContext();
+  if (!ctx) return false;
 
   try {
+    if (ctx.state === 'suspended') {
+      void ctx.resume();
+    }
     const now = ctx.currentTime;
-    const notes = [880, 1108.73, 1318.51, 880, 1108.73, 1318.51];
-    notes.forEach((freq, idx) => {
+    // Crisp 2-burst digital alarm ringtone with harmonic overtones
+    const pattern: Array<{ time: number; freq: number; dur: number; amp: number }> = [
+      { time: 0.0, freq: 880, dur: 0.14, amp: 0.24 },
+      { time: 0.16, freq: 1174.66, dur: 0.14, amp: 0.26 },
+      { time: 0.32, freq: 1396.91, dur: 0.18, amp: 0.26 },
+      { time: 0.62, freq: 880, dur: 0.14, amp: 0.24 },
+      { time: 0.78, freq: 1174.66, dur: 0.14, amp: 0.26 },
+      { time: 0.94, freq: 1396.91, dur: 0.22, amp: 0.28 },
+    ];
+
+    pattern.forEach(({ time, freq, dur, amp }) => {
       const osc = ctx.createOscillator();
+      const overtone = ctx.createOscillator();
       const gain = ctx.createGain();
+
       osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.16);
-      gain.gain.setValueAtTime(0.001, now + idx * 0.16);
-      gain.gain.exponentialRampToValueAtTime(0.22, now + idx * 0.16 + 0.03);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.16 + 0.14);
+      osc.frequency.setValueAtTime(freq, now + time);
+
+      overtone.type = 'sine';
+      overtone.frequency.setValueAtTime(freq * 1.5, now + time);
+
+      gain.gain.setValueAtTime(0.001, now + time);
+      gain.gain.exponentialRampToValueAtTime(amp, now + time + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + time + dur);
+
       osc.connect(gain);
+      overtone.connect(gain);
       gain.connect(ctx.destination);
-      osc.start(now + idx * 0.16);
-      osc.stop(now + idx * 0.16 + 0.15);
+
+      osc.start(now + time);
+      overtone.start(now + time);
+      osc.stop(now + time + dur + 0.01);
+      overtone.stop(now + time + dur + 0.01);
     });
+
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate([220, 100, 220]);
+      } catch {
+        // Ignore vibration restrictions
+      }
+    }
+    return true;
   } catch {
-    // Ignore audio errors when autoplay is restricted
+    return false;
   }
+}
+
+export function stopFiredAlarmLoop(): void {
+  if (typeof window !== 'undefined' && activeAlarmInterval !== null) {
+    window.clearInterval(activeAlarmInterval);
+    activeAlarmInterval = null;
+  }
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    try {
+      navigator.vibrate(0);
+    } catch {
+      // Ignore
+    }
+  }
+}
+
+export function startFiredAlarmLoop(): () => void {
+  stopFiredAlarmLoop();
+  playAlarmSound();
+  if (typeof window !== 'undefined') {
+    activeAlarmInterval = window.setInterval(() => {
+      playAlarmSound();
+    }, 2200);
+  }
+  return stopFiredAlarmLoop;
 }
 
 export function playBlockerWarningSound(): void {

@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
+  ArrowUpRight,
+  BookOpen,
   Calculator,
   Plus,
   Search,
@@ -8,32 +10,75 @@ import {
   TrendingDown,
   TrendingUp,
 } from 'lucide-react';
-import type { Transaction } from '../types/finance';
-import { formatCurrency, formatDateBn } from '../utils/formatters';
+import type { PartyRecord, Transaction } from '../types/finance';
+import { formatCurrency, formatDateBn, getDeadlineStatus } from '../utils/formatters';
+import {
+  computePeriodSummary,
+  getPartyEffectiveDate,
+  getPeriodRange,
+  isDateInRange,
+  type TimePeriod,
+} from '../utils/periodFilter';
+import { TimeframeBar } from './TimeframeBar';
 
 interface TransactionsSectionProps {
   transactions: Transaction[];
-  totalIncome: number;
-  totalExpense: number;
+  parties: PartyRecord[];
+  period: TimePeriod;
+  anchorDate: string;
+  onChangePeriod: (period: TimePeriod) => void;
+  onChangeAnchorDate: (dateISO: string) => void;
   onOpenAddTransaction: (type: 'income' | 'expense') => void;
   onDeleteTransaction: (id: string) => void;
+  onOpenPersonLedger: (party: PartyRecord) => void;
   onOpenCalculator: () => void;
 }
 
 export const TransactionsSection: React.FC<TransactionsSectionProps> = ({
   transactions,
-  totalIncome,
-  totalExpense,
+  parties,
+  period,
+  anchorDate,
+  onChangePeriod,
+  onChangeAnchorDate,
   onOpenAddTransaction,
   onDeleteTransaction,
+  onOpenPersonLedger,
   onOpenCalculator,
 }) => {
   const [filter, setFilter] = useState<'all' | 'income' | 'expense'>('all');
   const [query, setQuery] = useState('');
 
+  const range = useMemo(() => getPeriodRange(period, anchorDate), [period, anchorDate]);
+  const summary = useMemo(
+    () => computePeriodSummary(transactions, parties, period, anchorDate),
+    [transactions, parties, period, anchorDate]
+  );
+
+  const activeCreditors = useMemo(() => {
+    if (filter === 'income') return [];
+    const q = query.trim().toLowerCase();
+    return parties
+      .filter((p) => p.partyType === 'creditor' && !p.isSettled && p.totalAmount > p.paidAmount)
+      .filter((p) =>
+        period === 'all' ? true : isDateInRange(getPartyEffectiveDate(p), range.startDate, range.endDate)
+      )
+      .filter((p) => {
+        if (!q) return true;
+        return (
+          p.name.toLowerCase().includes(q) ||
+          (p.note && p.note.toLowerCase().includes(q))
+        );
+      })
+      .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
+  }, [parties, filter, query, period, range]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return [...transactions]
+      .filter((tx) =>
+        period === 'all' ? true : isDateInRange(tx.date, range.startDate, range.endDate)
+      )
       .filter((tx) => {
         if (filter !== 'all' && tx.type !== filter) return false;
         if (!q) return true;
@@ -44,35 +89,44 @@ export const TransactionsSection: React.FC<TransactionsSectionProps> = ({
         );
       })
       .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
-  }, [transactions, filter, query]);
-
-  const balance = totalIncome - totalExpense;
+  }, [transactions, filter, query, period, range]);
 
   return (
     <div className="space-y-5">
+      {/* Period Selector */}
+      <TimeframeBar
+        period={period}
+        anchorDate={anchorDate}
+        onChangePeriod={onChangePeriod}
+        onChangeAnchorDate={onChangeAnchorDate}
+      />
+
       {/* Top Action & Calculation Strip */}
       <div className="rounded-3xl bg-white border border-slate-200 p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="grid grid-cols-3 gap-3 sm:gap-6">
           <div>
-            <p className="text-xs font-medium text-emerald-700">মোট আয়</p>
+            <p className="text-xs font-medium text-emerald-700">আয় ({summary.label})</p>
             <p className="text-lg sm:text-xl font-bold font-mono-num text-emerald-800">
-              {formatCurrency(totalIncome)}
+              {formatCurrency(summary.income)}
             </p>
           </div>
           <div>
-            <p className="text-xs font-medium text-rose-700">মোট ব্যয়</p>
+            <p className="text-xs font-medium text-rose-700">ব্যয় (পাওনাদারসহ)</p>
             <p className="text-lg sm:text-xl font-bold font-mono-num text-rose-700">
-              {formatCurrency(totalExpense)}
+              {formatCurrency(summary.totalExpense)}
+            </p>
+            <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+              নগদ {formatCurrency(summary.cashExpense)} + পাওনাদার {formatCurrency(summary.payable)}
             </p>
           </div>
           <div>
-            <p className="text-xs font-medium text-slate-600">হাতে আছে</p>
+            <p className="text-xs font-medium text-slate-600">নিট ব্যালেন্স</p>
             <p
               className={`text-lg sm:text-xl font-bold font-mono-num ${
-                balance < 0 ? 'text-rose-700' : 'text-slate-900'
+                summary.balance < 0 ? 'text-rose-700' : 'text-slate-900'
               }`}
             >
-              {formatCurrency(balance)}
+              {formatCurrency(summary.balance)}
             </p>
           </div>
         </div>
@@ -117,7 +171,7 @@ export const TransactionsSection: React.FC<TransactionsSectionProps> = ({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            সব হিসাব ({transactions.length})
+            সব হিসাব ({filtered.length + activeCreditors.length})
           </button>
           <button
             type="button"
@@ -139,7 +193,7 @@ export const TransactionsSection: React.FC<TransactionsSectionProps> = ({
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            ব্যয়
+            ব্যয় ও পাওনাদার
           </button>
         </div>
 
@@ -155,12 +209,67 @@ export const TransactionsSection: React.FC<TransactionsSectionProps> = ({
         </div>
       </div>
 
+      {/* Creditors Included in Expense Section */}
+      {activeCreditors.length > 0 && (
+        <div className="rounded-3xl bg-amber-50/70 border border-amber-200 overflow-hidden">
+          <div className="px-4 py-3 border-b border-amber-200/80 flex items-center justify-between">
+            <p className="text-xs sm:text-sm font-bold text-amber-950">
+              পাওনাদার (ব্যয় সেকশনে অন্তর্ভুক্ত · {activeCreditors.length} জন)
+            </p>
+            <span className="text-xs font-bold font-mono-num text-rose-700">
+              - {formatCurrency(summary.payable)}
+            </span>
+          </div>
+          <div className="divide-y divide-amber-200/60">
+            {activeCreditors.map((party) => {
+              const remaining = Math.max(0, party.totalAmount - party.paidAmount);
+              const status = getDeadlineStatus(party.dueDate);
+              return (
+                <div
+                  key={`exp-cred-${party.id}`}
+                  className="p-4 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="w-10 h-10 rounded-2xl bg-amber-600 text-white flex items-center justify-center shrink-0">
+                      <ArrowUpRight className="w-4 h-4" />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-slate-900 truncate">
+                        {party.name}
+                      </p>
+                      <p className="text-xs text-amber-900/80 truncate mt-0.5">
+                        পাওনাদার ব্যয় · শেষ তারিখ {formatDateBn(party.dueDate)} · {status.shortLabel}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-sm font-bold font-mono-num text-rose-700">
+                      - {formatCurrency(remaining)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onOpenPersonLedger(party)}
+                      className="min-h-[40px] inline-flex items-center gap-1 rounded-xl bg-white border border-amber-300 px-3 py-1.5 text-xs font-semibold text-slate-900 hover:bg-amber-100 transition-colors"
+                    >
+                      <BookOpen className="w-3.5 h-3.5" />
+                      খাতা
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Transactions List */}
       <div className="rounded-3xl bg-white border border-slate-200 overflow-hidden">
         {filtered.length === 0 ? (
           <div className="p-8 text-center">
             <p className="text-sm font-medium text-slate-600">
-              কোনো লেনদেন পাওয়া যায়নি। নতুন আয় বা ব্যয় যোগ করুন।
+              {activeCreditors.length > 0
+                ? 'এই সময়ে নগদ আয়-ব্যয়ের কোনো এন্ট্রি নেই (উপরে পাওনাদার ব্যয় দেখানো হয়েছে)।'
+                : 'এই সময়ে কোনো লেনদেন পাওয়া যায়নি। নতুন আয় বা ব্যয় যোগ করুন।'}
             </p>
           </div>
         ) : (

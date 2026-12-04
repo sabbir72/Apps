@@ -21,8 +21,8 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'হিসাব সাথী — আয়-ব্যয় ও দেনা-পাওনা খাতা',
-          short_name: 'হিসাব সাথী',
+          name: 'TakaLog — আয়-ব্যয় ও দেনা-পাওনা খাতা',
+          short_name: 'TakaLog',
           description: 'আয়-ব্যয়, ক্যালকুলেটর, পাওনাদার-দেনাদার, অ্যালার্ম ও ব্যয়-ব্লকার মোবাইল অ্যাপ।',
           theme_color: '#059669',
           background_color: '#F8FAFC',

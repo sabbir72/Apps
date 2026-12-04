@@ -74,6 +74,20 @@ export function addDaysISO(days: number): string {
   return `${y}-${m}-${day}`;
 }
 
+export function toLocalDateTimeInput(date: Date = new Date()): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  return `${y}-${m}-${d}T${hh}:${mm}`;
+}
+
+export function addMinutesToLocalDateTime(minutes: number, fromDate: Date = new Date()): string {
+  const target = new Date(fromDate.getTime() + minutes * 60 * 1000);
+  return toLocalDateTimeInput(target);
+}
+
 export interface DeadlineStatus {
   daysLeft: number;
   label: string;
