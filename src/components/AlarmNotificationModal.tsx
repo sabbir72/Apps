@@ -89,7 +89,7 @@ export const AlarmNotificationModal: React.FC<AlarmNotificationModalProps> = ({
       ? 'from-amber-500 via-orange-600 to-rose-600'
       : alarm.category === 'debtor'
       ? 'from-indigo-600 via-blue-600 to-cyan-600'
-      : 'from-violet-600 via-purple-600 to-fuchsia-600';
+      : 'from-emerald-600 via-teal-600 to-cyan-600';
 
   const isCurrentlyRinging = soundEnabled && alarm.soundEnabled && !isMuted;
 

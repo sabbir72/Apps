@@ -9,7 +9,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
-  Database,
   Plus,
   ShieldAlert,
   ShieldCheck,
@@ -38,7 +37,6 @@ interface OverviewSectionProps {
   onOpenAddTransaction: (type: 'income' | 'expense') => void;
   onOpenCalculator: () => void;
   onNavigateTab: (tab: 'overview' | 'transactions' | 'parties' | 'alarms') => void;
-  onLoadSampleData: () => void;
   onTriggerTestAlarm: () => void;
 }
 
@@ -53,7 +51,6 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
   onOpenAddTransaction,
   onOpenCalculator,
   onNavigateTab,
-  onLoadSampleData,
   onTriggerTestAlarm,
 }) => {
   const [isSummaryExpanded, setIsSummaryExpanded] = useState(false);
@@ -403,21 +400,13 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
 
       {/* Empty State Onboarding Banner */}
       {isCompletelyEmpty && (
-        <div className="rounded-3xl bg-gradient-to-r from-violet-600 to-indigo-600 p-5 sm:p-6 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-md">
+        <div className="rounded-3xl bg-gradient-to-r from-emerald-600 to-teal-600 p-5 sm:p-6 text-white shadow-md">
           <div>
             <h3 className="text-lg font-bold">আপনার অনলাইন হিসাব খাতা প্রস্তুত</h3>
             <p className="text-sm text-violet-100 mt-1">
-              উপরের বাটন থেকে নতুন আয়-ব্যয় যোগ করুন, অথবা দ্রুত পরীক্ষা করতে নমুনা হিসাব লোড করুন।
+              উপরের বাটন থেকে নতুন আয়-ব্যয় যোগ করুন।
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onLoadSampleData}
-            className="min-h-[44px] shrink-0 inline-flex items-center justify-center gap-2 rounded-2xl bg-white text-indigo-700 font-semibold text-sm px-5 py-2.5 hover:bg-indigo-50 active:scale-[0.98] transition-all whitespace-nowrap"
-          >
-            <Database className="w-4 h-4" />
-            নমুনা হিসাব লোড করুন
-          </button>
         </div>
       )}
 

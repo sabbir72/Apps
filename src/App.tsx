@@ -25,7 +25,6 @@ import type {
 } from './types/finance';
 import {
   createEmptyLedger,
-  createSampleLedger,
   fetchLatestLedgerFromServer,
   getOrCreateWorkspaceId,
   loadLedgerOnline,
@@ -64,10 +63,17 @@ import {
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PersonLedgerModal } from './components/PersonLedgerModal';
+import { DeleteConfirmationModal } from './components/DeleteConfirmationModal';
 import { ensurePartyHistory, recalculatePartyFromHistory } from './utils/partyMath';
 import type { TimePeriod } from './utils/periodFilter';
 
 type ActiveTab = 'overview' | 'transactions' | 'parties' | 'alarms';
+
+interface DeleteConfirmationState {
+  title: string;
+  description: string;
+  onConfirm: () => void;
+}
 
 export default function App() {
   const [workspaceId, setWorkspaceId] = useState<string>(() => getOrCreateWorkspaceId());
@@ -81,6 +87,8 @@ export default function App() {
   const [isCalculatorOpen, setIsCalculatorOpen] = useState(false);
   const [isNotifDrawerOpen, setIsNotifDrawerOpen] = useState(false);
   const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
+  const [deleteConfirmation, setDeleteConfirmation] =
+    useState<DeleteConfirmationState | null>(null);
 
   const [txModalState, setTxModalState] = useState<{
     isOpen: boolean;
@@ -616,10 +624,16 @@ export default function App() {
   };
 
   const handleDeleteTransaction = (id: string) => {
-    setLedger((prev) => ({
-      ...prev,
-      transactions: prev.transactions.filter((t) => t.id !== id),
-    }));
+    setDeleteConfirmation({
+      title: 'এই হিসাবটি মুছবেন?',
+      description: 'নির্বাচিত আয় বা ব্যয়ের তথ্য স্থায়ীভাবে মুছে যাবে।',
+      onConfirm: () => {
+        setLedger((prev) => ({
+          ...prev,
+          transactions: prev.transactions.filter((t) => t.id !== id),
+        }));
+      },
+    });
   };
 
   const handleAddParty = (partyInput: Omit<PartyRecord, 'id' | 'isSettled' | 'createdAt'>) => {
@@ -803,15 +817,21 @@ export default function App() {
   };
 
   const handleDeletePersonTransaction = (partyId: string, entryId: string) => {
-    setLedger((prev) => ({
-      ...prev,
-      parties: prev.parties.map((p) => {
-        if (p.id !== partyId) return p;
-        const prevHistory = ensurePartyHistory(p);
-        const nextHistory = prevHistory.filter((item) => item.id !== entryId);
-        return recalculatePartyFromHistory(p, nextHistory);
-      }),
-    }));
+    setDeleteConfirmation({
+      title: 'এই লেনদেনটি মুছবেন?',
+      description: 'লেনদেনটি মুছে যাবে এবং ব্যক্তির বাকি হিসাব নতুন করে গণনা হবে।',
+      onConfirm: () => {
+        setLedger((prev) => ({
+          ...prev,
+          parties: prev.parties.map((p) => {
+            if (p.id !== partyId) return p;
+            const prevHistory = ensurePartyHistory(p);
+            const nextHistory = prevHistory.filter((item) => item.id !== entryId);
+            return recalculatePartyFromHistory(p, nextHistory);
+          }),
+        }));
+      },
+    });
   };
 
   const handleUpdatePartyDueDate = (partyId: string, newDueDate: string) => {
@@ -833,11 +853,17 @@ export default function App() {
   };
 
   const handleDeleteParty = (partyId: string) => {
-    setLedger((prev) => ({
-      ...prev,
-      parties: prev.parties.filter((p) => p.id !== partyId),
-      alarms: prev.alarms.filter((a) => a.linkedPartyId !== partyId),
-    }));
+    setDeleteConfirmation({
+      title: 'ব্যক্তির হিসাব মুছবেন?',
+      description: 'এই ব্যক্তির হিসাবের সঙ্গে যুক্ত অ্যালার্মও মুছে যাবে।',
+      onConfirm: () => {
+        setLedger((prev) => ({
+          ...prev,
+          parties: prev.parties.filter((p) => p.id !== partyId),
+          alarms: prev.alarms.filter((a) => a.linkedPartyId !== partyId),
+        }));
+      },
+    });
   };
 
   const handleUpdateSettings = (partial: Partial<BudgetSettings>) => {
@@ -894,10 +920,16 @@ export default function App() {
   };
 
   const handleDeleteAlarm = (id: string) => {
-    setLedger((prev) => ({
-      ...prev,
-      alarms: prev.alarms.filter((a) => a.id !== id),
-    }));
+    setDeleteConfirmation({
+      title: 'এই অ্যালার্মটি মুছবেন?',
+      description: 'অ্যালার্মটি স্থায়ীভাবে মুছে যাবে।',
+      onConfirm: () => {
+        setLedger((prev) => ({
+          ...prev,
+          alarms: prev.alarms.filter((a) => a.id !== id),
+        }));
+      },
+    });
   };
 
   const handleTriggerTestAlarm = (specificAlarm?: AlarmReminder) => {
@@ -1026,12 +1058,6 @@ export default function App() {
     setActiveAlarmPopup(null);
   };
 
-  const handleLoadSampleData = () => {
-    const sample = createSampleLedger(workspaceId);
-    setLedger(sample);
-    if (sample.settings.soundEnabled) playSuccessSound();
-  };
-
   const handleChangeWorkspace = (newId: string) => {
     setActiveWorkspaceId(newId);
     setWorkspaceId(newId);
@@ -1150,7 +1176,6 @@ export default function App() {
                 onOpenAddTransaction={(type) => setTxModalState({ isOpen: true, type })}
                 onOpenCalculator={() => setIsCalculatorOpen(true)}
                 onNavigateTab={setActiveTab}
-                onLoadSampleData={handleLoadSampleData}
                 onTriggerTestAlarm={() => handleTriggerTestAlarm()}
               />
             )}
@@ -1315,6 +1340,18 @@ export default function App() {
         onChangeWorkspaceId={handleChangeWorkspace}
         onSyncNow={syncLatestFromDb}
       />
+
+      {deleteConfirmation && (
+        <DeleteConfirmationModal
+          title={deleteConfirmation.title}
+          description={deleteConfirmation.description}
+          onCancel={() => setDeleteConfirmation(null)}
+          onConfirm={() => {
+            deleteConfirmation.onConfirm();
+            setDeleteConfirmation(null);
+          }}
+        />
+      )}
 
       <OfflineIndicator />
     </div>

@@ -34,7 +34,7 @@ export const NotificationsDrawer: React.FC<NotificationsDrawerProps> = ({
       aria-label="নোটিফিকেশন আপডেট"
     >
       <div className="w-full max-w-md bg-white h-full shadow-2xl flex flex-col border-l border-slate-200">
-        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-violet-600 to-indigo-600 text-white">
+        <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between bg-gradient-to-r from-emerald-600 to-teal-600 text-white">
           <div className="flex items-center gap-2.5">
             <Bell className="w-5 h-5" />
             <div>
