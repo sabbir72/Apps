@@ -10,6 +10,7 @@ import {
 import type { JsonWebKey as NodeJsonWebKey } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Collection, Db, Document } from 'mongodb';
+import nodemailer from 'nodemailer';
 import { getMongoDb } from './server-db.ts';
 
 const SESSION_COOKIE = 'takalog_session';
@@ -204,14 +205,39 @@ function parseSender(value: string): { email: string; name?: string } | null {
 }
 
 async function sendPasswordResetEmail(email: string, resetUrl: string): Promise<void> {
-  const senderValue = process.env.AUTH_FROM_EMAIL;
-  const sender = senderValue ? parseSender(senderValue) : null;
-  if (!sender) throw new Error('A valid AUTH_FROM_EMAIL is required');
-
+  const gmailUser = process.env.GMAIL_USER?.trim().toLowerCase();
+  const gmailAppPassword = process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, '');
+  const senderValue = process.env.AUTH_FROM_EMAIL?.trim() || (gmailUser ? `TakaLog <${gmailUser}>` : '');
   const escapedUrl = resetUrl.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
   const htmlContent = `<p>আপনার TakaLog পাসওয়ার্ড reset করতে নিচের link ব্যবহার করুন। Linkটি ২০ মিনিটের মধ্যে একবার ব্যবহার করা যাবে।</p><p><a href="${escapedUrl}">পাসওয়ার্ড reset করুন</a></p><p>আপনি request না করলে এই email উপেক্ষা করুন।</p>`;
   const brevoApiKey = process.env.BREVO_API_KEY;
   const resendApiKey = process.env.RESEND_API_KEY;
+
+  if (gmailUser && gmailAppPassword) {
+    const sender = parseSender(senderValue);
+    if (!sender || sender.email.toLowerCase() !== gmailUser) {
+      throw new Error('AUTH_FROM_EMAIL must match GMAIL_USER for Gmail SMTP');
+    }
+    const transporter = nodemailer.createTransport({
+      host: 'smtp.gmail.com',
+      port: 465,
+      secure: true,
+      auth: { user: gmailUser, pass: gmailAppPassword },
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 10000,
+    });
+    await transporter.sendMail({
+      from: senderValue,
+      to: email,
+      subject: 'Reset your TakaLog password',
+      html: htmlContent,
+    });
+    return;
+  }
+
+  const sender = senderValue ? parseSender(senderValue) : null;
+  if (!sender) throw new Error('A valid AUTH_FROM_EMAIL is required');
 
   const response = resendApiKey
     ? await fetch('https://api.resend.com/emails', {
@@ -240,7 +266,7 @@ async function sendPasswordResetEmail(email: string, resetUrl: string): Promise<
       })
     : null;
 
-  if (!response) throw new Error('Configure BREVO_API_KEY or RESEND_API_KEY');
+  if (!response) throw new Error('Configure GMAIL_USER and GMAIL_APP_PASSWORD, RESEND_API_KEY, or BREVO_API_KEY');
   if (!response.ok) throw new Error('Password reset email delivery failed');
 }
 
@@ -580,7 +606,13 @@ async function handleForgotPassword(
   request: AuthRequest,
   response: AuthResponse
 ): Promise<void> {
-  if ((!process.env.RESEND_API_KEY && !process.env.BREVO_API_KEY) || !process.env.AUTH_FROM_EMAIL) {
+  const gmailConfigured = Boolean(
+    process.env.GMAIL_USER?.trim() && process.env.GMAIL_APP_PASSWORD?.trim()
+  );
+  const apiMailConfigured = Boolean(
+    process.env.AUTH_FROM_EMAIL && (process.env.RESEND_API_KEY || process.env.BREVO_API_KEY)
+  );
+  if (!gmailConfigured && !apiMailConfigured) {
     response.status(503).json({ error: 'পাসওয়ার্ড রিসেট email service এখনো সেটআপ করা হয়নি।' });
     return;
   }
