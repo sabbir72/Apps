@@ -163,25 +163,52 @@ function getAppBaseUrl(request: IncomingMessage): string | null {
   return `${protocol || (process.env.VERCEL ? 'https' : 'http')}://${host}`;
 }
 
+function parseSender(value: string): { email: string; name?: string } | null {
+  const formatted = value.match(/^\s*(.*?)\s*<([^<>]+)>\s*$/);
+  const email = (formatted ? formatted[2] : value).trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
+  const name = formatted?.[1].trim();
+  return name ? { email, name } : { email };
+}
+
 async function sendPasswordResetEmail(email: string, resetUrl: string): Promise<void> {
-  const apiKey = process.env.RESEND_API_KEY;
-  const sender = process.env.AUTH_FROM_EMAIL;
-  if (!apiKey || !sender) throw new Error('Password reset email is not configured');
+  const senderValue = process.env.AUTH_FROM_EMAIL;
+  const sender = senderValue ? parseSender(senderValue) : null;
+  if (!sender) throw new Error('A valid AUTH_FROM_EMAIL is required');
 
   const escapedUrl = resetUrl.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-  const response = await fetch('https://api.resend.com/emails', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      from: sender,
-      to: [email],
-      subject: 'Reset your TakaLog password',
-      html: `<p>আপনার TakaLog পাসওয়ার্ড reset করতে নিচের link ব্যবহার করুন। Linkটি ২০ মিনিটের মধ্যে একবার ব্যবহার করা যাবে।</p><p><a href="${escapedUrl}">পাসওয়ার্ড reset করুন</a></p><p>আপনি request না করলে এই email উপেক্ষা করুন।</p>`,
-    }),
-  });
+  const htmlContent = `<p>আপনার TakaLog পাসওয়ার্ড reset করতে নিচের link ব্যবহার করুন। Linkটি ২০ মিনিটের মধ্যে একবার ব্যবহার করা যাবে।</p><p><a href="${escapedUrl}">পাসওয়ার্ড reset করুন</a></p><p>আপনি request না করলে এই email উপেক্ষা করুন।</p>`;
+  const brevoApiKey = process.env.BREVO_API_KEY;
+  const resendApiKey = process.env.RESEND_API_KEY;
+
+  const response = brevoApiKey
+    ? await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: { 'api-key': brevoApiKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sender,
+          to: [{ email }],
+          subject: 'Reset your TakaLog password',
+          htmlContent,
+        }),
+      })
+    : resendApiKey
+    ? await fetch('https://api.resend.com/emails', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${resendApiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          from: senderValue,
+          to: [email],
+          subject: 'Reset your TakaLog password',
+          html: htmlContent,
+        }),
+      })
+    : null;
+
+  if (!response) throw new Error('Configure BREVO_API_KEY or RESEND_API_KEY');
   if (!response.ok) throw new Error('Password reset email delivery failed');
 }
 
@@ -287,7 +314,7 @@ async function handleForgotPassword(
   request: AuthRequest,
   response: AuthResponse
 ): Promise<void> {
-  if (!process.env.RESEND_API_KEY || !process.env.AUTH_FROM_EMAIL) {
+  if ((!process.env.BREVO_API_KEY && !process.env.RESEND_API_KEY) || !process.env.AUTH_FROM_EMAIL) {
     response.status(503).json({ error: 'পাসওয়ার্ড রিসেট email service এখনো সেটআপ করা হয়নি।' });
     return;
   }

@@ -1,6 +1,3 @@
-import fs from 'fs';
-import path from 'path';
-import { fileURLToPath } from 'url';
 import { MongoClient, type Collection, type Db, type Document } from 'mongodb';
 import {
   ALARMS_SCHEMA_VALIDATOR,
@@ -12,17 +9,13 @@ import {
   TRANSACTIONS_SCHEMA_VALIDATOR,
 } from './server-schema.ts';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 const IS_VERCEL = Boolean(process.env.VERCEL);
-const DATA_DIR = IS_VERCEL ? path.resolve('/tmp', 'takalog-data') : path.resolve(__dirname, 'data');
 
 const VALID_ID_REGEX = /^[a-zA-Z0-9_-]{3,40}$/;
 const VALID_IDENT_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
 
 export type MongoDiagnosticCause =
   | 'ok'
-  | 'local_fallback'
   | 'missing_env_var'
   | 'placeholder_credentials'
   | 'ip_access_list_or_cluster_paused'
@@ -303,20 +296,6 @@ export function validateWorkspaceId(rawId: unknown): string | null {
   return trimmed;
 }
 
-function ensureLocalDataDir(): void {
-  if (!fs.existsSync(DATA_DIR)) {
-    fs.mkdirSync(DATA_DIR, { recursive: true });
-  }
-}
-
-function getConfinedLocalFilePath(cleanId: string): string | null {
-  const resolved = path.resolve(DATA_DIR, `${cleanId}.json`);
-  if (!resolved.startsWith(DATA_DIR + path.sep)) {
-    return null;
-  }
-  return resolved;
-}
-
 async function ensureCollectionWithSchema(
   db: Db,
   name: string,
@@ -508,30 +487,10 @@ async function getWorkspaceCollection(): Promise<Collection<Document> | null> {
   return db.collection(getWorkspaceCollectionName());
 }
 
-function readLocalFileLedger(cleanId: string): StoredLedgerDocument | null {
-  if (IS_VERCEL) return null;
-  const filePath = getConfinedLocalFilePath(cleanId);
-  if (!filePath || !fs.existsSync(filePath)) return null;
-  const raw = fs.readFileSync(filePath, 'utf-8');
-  const parsed = JSON.parse(raw) as Record<string, unknown>;
-  return normalizeLedgerDocument(cleanId, parsed, true);
-}
-
-function writeLocalFileLedger(cleanId: string, doc: StoredLedgerDocument): void {
-  ensureLocalDataDir();
-  const filePath = getConfinedLocalFilePath(cleanId);
-  if (!filePath) {
-    throw new Error('Invalid local ledger file path');
-  }
-  const tmpPath = `${filePath}.tmp`;
-  fs.writeFileSync(tmpPath, JSON.stringify(doc, null, 2), 'utf-8');
-  fs.renameSync(tmpPath, filePath);
-}
-
-export async function initializeDatabase(): Promise<{ backend: 'mongodb' | 'local-file' }> {
+export async function initializeDatabase(): Promise<{ backend: 'mongodb' | 'unconfigured' }> {
   if (!isMongoConfigured()) {
-    console.log('Database mode: local-file (set MONGODB_URI in Secrets to enable MongoDB)');
-    return { backend: 'local-file' };
+    console.error('MONGODB_URI is missing; ledger API will remain unavailable until MongoDB is configured.');
+    return { backend: 'unconfigured' };
   }
 
   try {
@@ -545,15 +504,15 @@ export async function initializeDatabase(): Promise<{ backend: 'mongodb' | 'loca
   } catch (err) {
     const diag = classifyMongoError(err);
     console.error(
-      `MongoDB initialization failed [${diag.cause}]; falling back to local-file store:`,
+      `MongoDB initialization failed [${diag.cause}]; ledger API will not use local storage:`,
       diag.message
     );
   }
-  return { backend: 'local-file' };
+  return { backend: 'unconfigured' };
 }
 
 export async function checkDatabaseHealth(): Promise<{
-  backend: 'mongodb' | 'local-file' | 'unconfigured';
+  backend: 'mongodb' | 'unconfigured';
   connected: boolean;
   mongoConfigured: boolean;
   environment: 'vercel' | 'node';
@@ -618,13 +577,15 @@ export async function checkDatabaseHealth(): Promise<{
       };
     }
     return {
-      backend: 'local-file',
-      connected: true,
+      backend: 'unconfigured',
+      connected: false,
       mongoConfigured: false,
       environment: 'node',
-      database: 'local-json',
-      collections: ['data/*.json'],
-      likelyCause: 'local_fallback',
+      database: getMongoDbName(),
+      collections,
+      likelyCause: 'missing_env_var',
+      hint: 'Local .env ফাইলে MONGODB_URI যোগ করে server restart করুন।',
+      error: 'MONGODB_URI environment variable is missing',
     };
   }
 
@@ -670,82 +631,34 @@ export async function checkDatabaseHealth(): Promise<{
 }
 
 export async function readLedgerFromStore(cleanId: string): Promise<StoredLedgerDocument | null> {
-  if (IS_VERCEL && !isMongoConfigured()) {
-    throw new Error('MONGODB_URI is not configured properly in Vercel environment variables');
-  }
+  if (!isMongoConfigured()) throw new Error('MONGODB_URI is not configured');
+  const db = await getMongoDb();
+  const collection = await getWorkspaceCollection();
+  if (!db || !collection) throw new Error('MongoDB is unavailable');
 
-  if (isMongoConfigured()) {
-    try {
-      const db = await getMongoDb();
-      const collection = await getWorkspaceCollection();
-      if (db && collection) {
-        const doc = await collection.findOne(
-          { workspaceId: cleanId },
-          { projection: { _id: 0 } }
-        );
-        if (doc) {
-          return normalizeLedgerDocument(cleanId, doc as Record<string, unknown>, true);
-        }
-        const localDoc = readLocalFileLedger(cleanId);
-        if (localDoc) {
-          await collection.updateOne(
-            { workspaceId: cleanId },
-            { $set: localDoc },
-            { upsert: true }
-          );
-          await syncNormalizedCollections(db, localDoc);
-          return localDoc;
-        }
-        return null;
-      }
-    } catch (err) {
-      if (IS_VERCEL) {
-        throw err;
-      }
-      console.error(
-        'MongoDB read failed, using local fallback:',
-        redactMongoSecrets(err instanceof Error ? err.message : 'Unknown error')
-      );
-    }
-  }
-
-  return readLocalFileLedger(cleanId);
+  const doc = await collection.findOne(
+    { workspaceId: cleanId },
+    { projection: { _id: 0 } }
+  );
+  return doc ? normalizeLedgerDocument(cleanId, doc as Record<string, unknown>, true) : null;
 }
 
 export async function saveLedgerToStore(
   cleanId: string,
   payload: Record<string, unknown>
-): Promise<{ updatedAt: string; backend: 'mongodb' | 'local-file' }> {
-  if (IS_VERCEL && !isMongoConfigured()) {
-    throw new Error('MONGODB_URI is not configured properly in Vercel environment variables');
-  }
+): Promise<{ updatedAt: string; backend: 'mongodb' }> {
+  if (!isMongoConfigured()) throw new Error('MONGODB_URI is not configured');
 
   const normalized = normalizeLedgerDocument(cleanId, payload);
+  const db = await getMongoDb();
+  const collection = await getWorkspaceCollection();
+  if (!db || !collection) throw new Error('MongoDB is unavailable');
 
-  if (isMongoConfigured()) {
-    try {
-      const db = await getMongoDb();
-      const collection = await getWorkspaceCollection();
-      if (db && collection) {
-        await collection.updateOne(
-          { workspaceId: cleanId },
-          { $set: normalized },
-          { upsert: true }
-        );
-        await syncNormalizedCollections(db, normalized);
-        return { updatedAt: normalized.updatedAt, backend: 'mongodb' };
-      }
-    } catch (err) {
-      if (IS_VERCEL) {
-        throw err;
-      }
-      console.error(
-        'MongoDB write failed, saving to local fallback:',
-        redactMongoSecrets(err instanceof Error ? err.message : 'Unknown error')
-      );
-    }
-  }
-
-  writeLocalFileLedger(cleanId, normalized);
-  return { updatedAt: normalized.updatedAt, backend: 'local-file' };
+  await collection.updateOne(
+    { workspaceId: cleanId },
+    { $set: normalized },
+    { upsert: true }
+  );
+  await syncNormalizedCollections(db, normalized);
+  return { updatedAt: normalized.updatedAt, backend: 'mongodb' };
 }

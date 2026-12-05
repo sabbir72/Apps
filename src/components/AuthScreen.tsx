@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowRight, LoaderCircle, LockKeyhole, WalletCards } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, LoaderCircle, LockKeyhole, WalletCards } from 'lucide-react';
 
 export interface AuthUser {
   id: string;
@@ -28,6 +28,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [mode, setMode] = useState<AuthMode>(resetToken ? 'reset' : 'login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [isPasswordVisible, setIsPasswordVisible] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -141,15 +142,24 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 <LockKeyhole className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
                   id="auth-password"
-                  type="password"
+                  type={isPasswordVisible ? 'text' : 'password'}
                   autoComplete={isRegistering || isResetting ? 'new-password' : 'current-password'}
                   required
                   minLength={isRegistering || isResetting ? 12 : undefined}
                   maxLength={128}
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
-                  className="min-h-12 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-3.5 text-base text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-100"
+                  className="min-h-12 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-12 text-base text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-100"
                 />
+                <button
+                  type="button"
+                  onClick={() => setIsPasswordVisible((visible) => !visible)}
+                  aria-label={isPasswordVisible ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখান'}
+                  title={isPasswordVisible ? 'পাসওয়ার্ড লুকান' : 'পাসওয়ার্ড দেখান'}
+                  className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-slate-500 transition-colors hover:bg-emerald-50 hover:text-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                >
+                  {isPasswordVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
               </div>
               {(isRegistering || isResetting) && (
                 <p className="mt-1.5 text-xs text-slate-500">কমপক্ষে ১২ অক্ষর ব্যবহার করুন।</p>
