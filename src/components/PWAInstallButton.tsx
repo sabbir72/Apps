@@ -1,9 +1,13 @@
 import React, { useState } from 'react';
-import { Check, Copy, Download, ExternalLink, Share, Smartphone, X } from 'lucide-react';
+import { Check, Copy, Download, ExternalLink, Laptop, Share, Smartphone, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
-export const PWAInstallButton: React.FC = () => {
-  const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+interface PWAInstallButtonProps {
+  variant?: 'header' | 'auth';
+}
+
+export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'header' }) => {
+  const { isInstallable, isInstalled, isIOS, isAndroid, install } = usePWAInstall();
   const [showGuideModal, setShowGuideModal] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -31,15 +35,28 @@ export const PWAInstallButton: React.FC = () => {
     }
   };
 
+  const buttonClassName =
+    variant === 'auth'
+      ? 'min-h-[44px] inline-flex items-center gap-1.5 rounded-2xl bg-white/15 hover:bg-white/25 ring-1 ring-white/25 text-white text-xs font-semibold px-3.5 py-2 active:scale-[0.98] transition-all whitespace-nowrap shrink-0'
+      : 'min-h-[38px] md:min-h-[44px] inline-flex items-center gap-1 rounded-xl bg-emerald-600 text-white text-xs font-semibold px-2.5 sm:px-3 py-1.5 hover:bg-emerald-700 active:scale-[0.98] transition-all whitespace-nowrap shrink-0';
+
   return (
     <>
       <button
         type="button"
         onClick={handleClick}
-        className="min-h-[38px] md:min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold px-3 py-1.5 hover:bg-emerald-700 active:scale-[0.98] transition-all whitespace-nowrap shrink-0"
+        aria-label="অ্যাপ ইন্সটল করুন"
+        className={buttonClassName}
       >
         <Download className="w-4 h-4 shrink-0" />
-        <span>ইন্সটল</span>
+        {variant === 'auth' ? (
+          <span>অ্যাপ ইন্সটল</span>
+        ) : (
+          <>
+            <span className="sm:hidden">ইন্সটল</span>
+            <span className="hidden sm:inline">অ্যাপ ইন্সটল</span>
+          </>
+        )}
       </button>
 
       {showGuideModal && (
@@ -48,8 +65,11 @@ export const PWAInstallButton: React.FC = () => {
           role="dialog"
           aria-modal="true"
           aria-labelledby="pwa-install-title"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setShowGuideModal(false);
+          }}
         >
-          <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden border border-slate-200">
+          <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden border border-slate-200 text-slate-900">
             <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto my-2.5 sm:hidden" />
 
             <div className="bg-gradient-to-r from-emerald-600 to-teal-600 p-5 text-white flex items-start justify-between gap-3">
@@ -59,10 +79,10 @@ export const PWAInstallButton: React.FC = () => {
                 </span>
                 <div>
                   <h3 id="pwa-install-title" className="text-base sm:text-lg font-bold">
-                    ফোনে অ্যাপ ইন্সটল করুন
+                    TakaLog অ্যাপ ইন্সটল করুন
                   </h3>
                   <p className="text-xs text-emerald-100 mt-0.5">
-                    হোম স্ক্রিন থেকে সরাসরি মোবাইল অ্যাপের মতো ব্যবহার করুন
+                    হোম স্ক্রিন বা ডেস্কটপ থেকে সরাসরি অ্যাপের মতো ব্যবহার করুন
                   </p>
                 </div>
               </div>
@@ -89,21 +109,32 @@ export const PWAInstallButton: React.FC = () => {
                     <li>উপরে ডানদিকের <strong>Add</strong> বাটনে চাপ দিলেই অ্যাপ ইন্সটল হয়ে যাবে।</li>
                   </ol>
                 </div>
-              ) : (
+              ) : isAndroid ? (
                 <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 space-y-2 text-xs sm:text-sm text-emerald-950">
                   <p className="font-bold">Android (Chrome) ফোনে ইন্সটল নিয়ম:</p>
                   <ol className="list-decimal list-inside space-y-1.5 text-slate-700">
-                    <li>নিচের লিংকটি কপি করে আপনার ফোনের <strong>Google Chrome</strong> ব্রাউজারে খুলুন।</li>
+                    <li>লিংকটি আপনার ফোনের <strong>Google Chrome</strong> ব্রাউজারে খুলুন।</li>
                     <li>উপরে ডানদিকের <strong>থ্রি-ডট (⋮)</strong> মেনুতে চাপ দিন।</li>
                     <li><strong>Install app</strong> বা <strong>Add to Home screen</strong> অপশনে চাপ দিলেই অ্যাপটি ফোনে ইন্সটল হয়ে যাবে।</li>
                   </ol>
                 </div>
+              ) : (
+                <div className="rounded-2xl bg-emerald-50 border border-emerald-200 p-4 space-y-2 text-xs sm:text-sm text-emerald-950">
+                  <p className="font-bold flex items-center gap-1.5">
+                    <Laptop className="w-4 h-4 text-emerald-700" />
+                    কম্পিউটার বা মোবাইল ব্রাউজারে ইন্সটল নিয়ম:
+                  </p>
+                  <ol className="list-decimal list-inside space-y-1.5 text-slate-700">
+                    <li>অ্যাপটি প্রিভিউ ফ্রেমে থাকলে <strong>নতুন ট্যাবে খুলুন</strong> বা নিচের লিংক Chrome/Edge-এ ওপেন করুন।</li>
+                    <li>অ্যাড্রেস বারের ডানদিকের <strong>Install</strong> আইকন বা ব্রাউজার মেনু (⋮) থেকে <strong>Install TakaLog</strong> চাপুন।</li>
+                    <li>মোবাইলে ইন্সটল করতে লিংকটি কপি করে ফোনের Chrome বা Safari-তে খুলুন।</li>
+                  </ol>
+                </div>
               )}
 
-              {/* Direct App Link Copy Box */}
               <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 space-y-2">
                 <p className="text-xs font-semibold text-slate-600">
-                  ফোনে খোলার সরাসরি অ্যাপ লিংক:
+                  সরাসরি অ্যাপ লিংক:
                 </p>
                 <p className="text-xs font-mono-num text-slate-800 break-all bg-white border border-slate-200 rounded-xl p-2.5">
                   {directAppUrl}

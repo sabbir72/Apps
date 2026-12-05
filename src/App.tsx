@@ -4,6 +4,7 @@ import {
   Bell,
   Calculator,
   Cloud,
+  KeyRound,
   LayoutDashboard,
   LogOut,
   Plus,
@@ -60,6 +61,7 @@ import {
   TransactionModal,
 } from './components/EntryModals';
 import { AuthScreen, type AuthUser } from './components/AuthScreen';
+import { AccountRecoveryModal } from './components/AccountRecoveryModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PersonLedgerModal } from './components/PersonLedgerModal';
@@ -88,6 +90,8 @@ export default function App() {
     typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('authError')
   );
   const [googleLoginEnabled, setGoogleLoginEnabled] = useState(false);
+  const [emailRecoveryEnabled, setEmailRecoveryEnabled] = useState(false);
+  const [isRecoveryModalOpen, setIsRecoveryModalOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState('');
   const [ledger, setLedger] = useState<LedgerState>(() => createEmptyLedger(workspaceId));
@@ -133,19 +137,22 @@ export default function App() {
     let cancelled = false;
     fetch('/api/auth/session', { cache: 'no-store', credentials: 'same-origin' })
       .then(async (response) => {
-        if (!response.ok) return { user: null, googleLoginEnabled: false };
+        if (!response.ok) return { user: null, googleLoginEnabled: false, emailRecoveryEnabled: false };
         const result = (await response.json()) as {
           user?: AuthUser | null;
           googleLoginEnabled?: boolean;
+          emailRecoveryEnabled?: boolean;
         };
         return {
           user: result.user || null,
           googleLoginEnabled: result.googleLoginEnabled === true,
+          emailRecoveryEnabled: result.emailRecoveryEnabled === true,
         };
       })
-      .then(({ user, googleLoginEnabled: isGoogleEnabled }) => {
+      .then(({ user, googleLoginEnabled: isGoogleEnabled, emailRecoveryEnabled: isEmailRecEnabled }) => {
         if (cancelled) return;
         setGoogleLoginEnabled(isGoogleEnabled);
+        setEmailRecoveryEnabled(isEmailRecEnabled);
         if (!user || resetToken) return;
         setAuthUser(user);
         setWorkspaceId(user.id);
@@ -1176,19 +1183,23 @@ export default function App() {
 
   if (!authUser || resetToken) {
     return (
-      <AuthScreen
-        onAuthenticated={handleAuthenticated}
+      <>
+        <AuthScreen
+          onAuthenticated={handleAuthenticated}
           googleLoginEnabled={googleLoginEnabled}
-        onGoogleSignIn={() => window.location.assign('/api/auth/google-start')}
-        googleError={googleAuthError}
-        resetToken={resetToken}
-        onResetComplete={() => {
-          setResetToken(null);
-          const url = new URL(window.location.href);
-          url.hash = '';
-          window.history.replaceState({}, '', url);
-        }}
-      />
+          emailRecoveryEnabled={emailRecoveryEnabled}
+          onGoogleSignIn={() => window.location.assign('/api/auth/google-start')}
+          googleError={googleAuthError}
+          resetToken={resetToken}
+          onResetComplete={() => {
+            setResetToken(null);
+            const url = new URL(window.location.href);
+            url.hash = '';
+            window.history.replaceState({}, '', url);
+          }}
+        />
+        <OfflineIndicator />
+      </>
     );
   }
 
@@ -1267,11 +1278,21 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => setIsRecoveryModalOpen(true)}
+              aria-label="পাসওয়ার্ড রিকভারি কোড"
+              title="পাসওয়ার্ড রিকভারি কোড"
+              className="min-h-[38px] min-w-[38px] md:min-h-[44px] md:min-w-[44px] flex items-center justify-center rounded-xl text-emerald-700 hover:bg-emerald-50 transition-colors"
+            >
+              <KeyRound className="h-5 w-5" />
+            </button>
+
+            <button
+              type="button"
               onClick={() => void handleLogout()}
               disabled={isLoggingOut}
               aria-label="লগআউট"
               title={isLoggingOut ? 'লগআউট হচ্ছে...' : authUser.email}
-              className="min-h-[40px] min-w-[40px] md:min-h-[44px] md:min-w-[44px] flex items-center justify-center rounded-xl text-rose-700 hover:bg-rose-50 transition-colors disabled:opacity-50"
+              className="min-h-[38px] min-w-[38px] md:min-h-[44px] md:min-w-[44px] flex items-center justify-center rounded-xl text-rose-700 hover:bg-rose-50 transition-colors disabled:opacity-50"
             >
               <LogOut className="h-5 w-5" />
             </button>
@@ -1482,6 +1503,12 @@ export default function App() {
         notifications={notifications}
         onClose={() => setIsNotifDrawerOpen(false)}
         onNavigateTab={setActiveTab}
+      />
+
+      <AccountRecoveryModal
+        isOpen={isRecoveryModalOpen}
+        email={authUser.email}
+        onClose={() => setIsRecoveryModalOpen(false)}
       />
 
       {logoutError && (

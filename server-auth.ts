@@ -2,6 +2,7 @@ import {
   createPublicKey,
   createHash,
   randomBytes,
+  randomInt,
   randomUUID,
   scrypt,
   timingSafeEqual,
@@ -18,6 +19,9 @@ const SESSION_DURATION_MS = 30 * 24 * 60 * 60 * 1000;
 const SESSION_DURATION_SECONDS = SESSION_DURATION_MS / 1000;
 const PASSWORD_RESET_DURATION_MS = 20 * 60 * 1000;
 const PASSWORD_RESET_COOLDOWN_MS = 60 * 1000;
+const MAX_OTP_ATTEMPTS = 5;
+const MAX_RECOVERY_ATTEMPTS = 5;
+const RECOVERY_LOCK_MS = 15 * 60 * 1000;
 const PASSWORD_HASH_LENGTH = 64;
 
 export interface AuthenticatedUser {
@@ -30,6 +34,9 @@ interface UserRecord extends Document {
   id: string;
   email: string;
   passwordHash: string;
+  recoveryCodeHash?: string;
+  recoveryFailedAttempts?: number;
+  recoveryLockedUntil?: Date;
   createdAt: string;
   resetEmailSentAt?: Date;
 }
@@ -47,6 +54,9 @@ interface PasswordResetRecord extends Document {
   _id: string;
   email: string;
   userId: string;
+  otpHash?: string;
+  tokenHash?: string;
+  attempts?: number;
   expiresAt: Date;
   createdAt: string;
 }
@@ -65,6 +75,8 @@ interface AuthRequestBody {
   email?: unknown;
   password?: unknown;
   token?: unknown;
+  otp?: unknown;
+  recoveryCode?: unknown;
 }
 
 interface GoogleIdTokenClaims {
@@ -204,12 +216,46 @@ function parseSender(value: string): { email: string; name?: string } | null {
   return name ? { email, name } : { email };
 }
 
-async function sendPasswordResetEmail(email: string, resetUrl: string): Promise<void> {
+function isEmailRecoveryConfigured(): boolean {
+  const gmailConfigured = Boolean(
+    process.env.GMAIL_USER?.trim() && process.env.GMAIL_APP_PASSWORD?.trim()
+  );
+  const apiMailConfigured = Boolean(
+    process.env.AUTH_FROM_EMAIL && (process.env.RESEND_API_KEY || process.env.BREVO_API_KEY)
+  );
+  return gmailConfigured || apiMailConfigured;
+}
+
+function generateBackupRecoveryCode(): { formatted: string; normalized: string } {
+  const hex = randomBytes(8).toString('hex').toUpperCase();
+  const formatted = `TL-${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}`;
+  return { formatted, normalized: hex };
+}
+
+function normalizeRecoveryCodeInput(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const cleaned = value.trim().toUpperCase().replace(/^TL-?/, '').replace(/[\s-]+/g, '');
+  return /^[A-F0-9]{16}$/.test(cleaned) ? cleaned : null;
+}
+
+async function sendPasswordResetEmail(email: string, resetUrl: string, otp: string): Promise<void> {
   const gmailUser = process.env.GMAIL_USER?.trim().toLowerCase();
   const gmailAppPassword = process.env.GMAIL_APP_PASSWORD?.replace(/\s+/g, '');
   const senderValue = process.env.AUTH_FROM_EMAIL?.trim() || (gmailUser ? `TakaLog <${gmailUser}>` : '');
   const escapedUrl = resetUrl.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-  const htmlContent = `<p>আপনার TakaLog পাসওয়ার্ড reset করতে নিচের link ব্যবহার করুন। Linkটি ২০ মিনিটের মধ্যে একবার ব্যবহার করা যাবে।</p><p><a href="${escapedUrl}">পাসওয়ার্ড reset করুন</a></p><p>আপনি request না করলে এই email উপেক্ষা করুন।</p>`;
+  const htmlContent = `
+    <div style="font-family: sans-serif; line-height: 1.6; color: #0f172a; max-width: 480px;">
+      <p>আপনার <strong>TakaLog</strong> অ্যাকাউন্টের পাসওয়ার্ড রিসেট করতে নিচের <strong>৬ সংখ্যার কোড</strong>টি অ্যাপে লিখুন অথবা সরাসরি বাটনে ক্লিক করুন (মেয়াদ ২০ মিনিট):</p>
+      <div style="margin: 18px 0; padding: 14px 18px; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 12px; text-align: center;">
+        <div style="font-size: 12px; color: #047857; font-weight: 700;">ভেরিফিকেশন কোড</div>
+        <div style="font-size: 30px; letter-spacing: 6px; font-weight: 800; color: #064e3b; margin-top: 4px;">${otp}</div>
+      </div>
+      <p style="text-align: center; margin: 18px 0;">
+        <a href="${escapedUrl}" style="display: inline-block; padding: 12px 22px; background: #059669; color: #ffffff; text-decoration: none; border-radius: 10px; font-weight: 700;">সরাসরি পাসওয়ার্ড রিসেট করুন</a>
+      </p>
+      <p style="font-size: 12px; color: #64748b;">আপনি এই অনুরোধ না করে থাকলে ইমেইলটি উপেক্ষা করুন।</p>
+    </div>
+  `;
   const brevoApiKey = process.env.BREVO_API_KEY;
   const resendApiKey = process.env.RESEND_API_KEY;
 
@@ -581,12 +627,15 @@ async function handleRegister(
   }
 
   const passwordHash = await createPasswordHash(password);
+  const recovery = generateBackupRecoveryCode();
+  const recoveryCodeHash = await createPasswordHash(recovery.normalized);
   const user: AuthenticatedUser = { id: randomUUID(), email };
   try {
     await users.insertOne({
       _id: email,
       ...user,
       passwordHash,
+      recoveryCodeHash,
       createdAt: new Date().toISOString(),
     });
   } catch (error) {
@@ -598,7 +647,7 @@ async function handleRegister(
   }
 
   await createSession(db, user, response);
-  response.status(201).json({ user });
+  response.status(201).json({ user, recoveryCode: recovery.formatted });
 }
 
 async function handleForgotPassword(
@@ -606,14 +655,10 @@ async function handleForgotPassword(
   request: AuthRequest,
   response: AuthResponse
 ): Promise<void> {
-  const gmailConfigured = Boolean(
-    process.env.GMAIL_USER?.trim() && process.env.GMAIL_APP_PASSWORD?.trim()
-  );
-  const apiMailConfigured = Boolean(
-    process.env.AUTH_FROM_EMAIL && (process.env.RESEND_API_KEY || process.env.BREVO_API_KEY)
-  );
-  if (!gmailConfigured && !apiMailConfigured) {
-    response.status(503).json({ error: 'পাসওয়ার্ড রিসেট email service এখনো সেটআপ করা হয়নি।' });
+  if (!isEmailRecoveryConfigured()) {
+    response.status(503).json({
+      error: 'ইমেইল রিসেট সার্ভিস সেটআপ করা নেই। নিচের ব্যাকআপ রিকভারি কোড বা Google লগইন ব্যবহার করুন।',
+    });
     return;
   }
 
@@ -634,7 +679,7 @@ async function handleForgotPassword(
   const user = await users.findOne({ _id: email }, { projection: { _id: 1, id: 1 } });
   if (!user) {
     response.status(200).json({
-      message: 'এই email-এ account থাকলে password reset link পাঠানো হবে।',
+      message: 'এই email-এ account থাকলে ৬ সংখ্যার কোড ও রিসেট লিংক পাঠানো হয়েছে।',
     });
     return;
   }
@@ -653,17 +698,24 @@ async function handleForgotPassword(
   );
   if (reserved.matchedCount !== 1) {
     response.status(200).json({
-      message: 'এই email-এ account থাকলে password reset link পাঠানো হবে।',
+      message: 'ইতিমধ্যে একটি কোড পাঠানো হয়েছে। অনুগ্রহ করে ইনবক্স/স্প্যাম দেখুন অথবা ১ মিনিট পর আবার চেষ্টা করুন।',
     });
     return;
   }
 
   const token = randomBytes(32).toString('base64url');
   const tokenHash = hashToken(token);
+  const otp = randomInt(0, 1_000_000).toString().padStart(6, '0');
+  const otpHash = hashToken(`${email}:${otp}`);
+
+  await passwordResets.deleteMany({ email });
   await passwordResets.insertOne({
     _id: tokenHash,
     email,
     userId: user.id,
+    otpHash,
+    tokenHash,
+    attempts: 0,
     expiresAt: new Date(Date.now() + PASSWORD_RESET_DURATION_MS),
     createdAt: new Date().toISOString(),
   });
@@ -671,7 +723,7 @@ async function handleForgotPassword(
   try {
     const resetUrl = new URL('/', baseUrl);
     resetUrl.hash = new URLSearchParams({ reset: token }).toString();
-    await sendPasswordResetEmail(email, resetUrl.toString());
+    await sendPasswordResetEmail(email, resetUrl.toString(), otp);
   } catch {
     await passwordResets.deleteOne({ _id: tokenHash });
     await users.updateOne({ _id: email, resetEmailSentAt: sentAt }, { $unset: { resetEmailSentAt: '' } });
@@ -680,7 +732,7 @@ async function handleForgotPassword(
   }
 
   response.status(200).json({
-    message: 'এই email-এ account থাকলে password reset link পাঠানো হবে।',
+    message: 'আপনার Gmail-এ ৬ সংখ্যার কোড ও রিসেট লিংক পাঠানো হয়েছে (ইনবক্স বা স্প্যাম ফোল্ডার দেখুন)।',
   });
 }
 
@@ -691,34 +743,181 @@ async function handleResetPassword(
 ): Promise<void> {
   const body = await parseRequestBody(request);
   const token = body?.token;
+  const otp = typeof body?.otp === 'string' ? body.otp.trim() : '';
+  const email = normalizeEmail(body?.email);
+  const recoveryCodeNormalized = normalizeRecoveryCodeInput(body?.recoveryCode);
   const password = body?.password;
-  if (
-    typeof token !== 'string' ||
-    token.length < 32 ||
-    token.length > 128 ||
-    typeof password !== 'string' ||
-    password.length < 12 ||
-    password.length > 128
-  ) {
-    response.status(400).json({ error: 'Reset link সঠিক নয় অথবা password ১২ থেকে ১২৮ অক্ষরের মধ্যে নয়।' });
+
+  if (typeof password !== 'string' || password.length < 12 || password.length > 128) {
+    response.status(400).json({ error: 'নতুন পাসওয়ার্ড ১২ থেকে ১২৮ অক্ষরের মধ্যে হতে হবে।' });
     return;
   }
 
   const { users, sessions, passwordResets } = getAuthCollections(db);
-  const reset = await passwordResets.findOneAndDelete({
-    _id: hashToken(token),
-    expiresAt: { $gt: new Date() },
-  });
-  if (!reset) {
-    response.status(400).json({ error: 'Reset link মেয়াদোত্তীর্ণ বা আগে ব্যবহার করা হয়েছে। নতুন link নিন।' });
+
+  // Mode 1: Backup Recovery Code reset (works even without email SMTP setup)
+  if (body?.recoveryCode !== undefined) {
+    if (!email || !recoveryCodeNormalized) {
+      response.status(400).json({ error: 'সঠিক Gmail ও ১৬ অক্ষরের রিকভারি কোড (TL-XXXX-...) দিন।' });
+      return;
+    }
+
+    const userRecord = await users.findOne({ _id: email });
+    if (!userRecord || !userRecord.recoveryCodeHash) {
+      response.status(400).json({ error: 'এই অ্যাকাউন্টে কোনো ব্যাকআপ রিকভারি কোড সেট করা নেই।' });
+      return;
+    }
+
+    if (userRecord.recoveryLockedUntil && new Date(userRecord.recoveryLockedUntil) > new Date()) {
+      response.status(429).json({ error: 'অনেকবার ভুল কোড দেওয়া হয়েছে। ১৫ মিনিট পরে আবার চেষ্টা করুন।' });
+      return;
+    }
+
+    const validRecovery = await verifyPassword(recoveryCodeNormalized, userRecord.recoveryCodeHash);
+    if (!validRecovery) {
+      const nextAttempts = (userRecord.recoveryFailedAttempts || 0) + 1;
+      const shouldLock = nextAttempts >= MAX_RECOVERY_ATTEMPTS;
+      await users.updateOne(
+        { _id: email },
+        shouldLock
+          ? {
+              $set: {
+                recoveryFailedAttempts: 0,
+                recoveryLockedUntil: new Date(Date.now() + RECOVERY_LOCK_MS),
+              },
+            }
+          : { $set: { recoveryFailedAttempts: nextAttempts } }
+      );
+      response.status(400).json({
+        error: shouldLock
+          ? 'অনেকবার ভুল রিকভারি কোড দেওয়ায় ১৫ মিনিটের জন্য লক করা হয়েছে।'
+          : `রিকভারি কোড সঠিক নয় (আর ${MAX_RECOVERY_ATTEMPTS - nextAttempts} বার চেষ্টা করা যাবে)।`,
+      });
+      return;
+    }
+
+    const nextRecovery = generateBackupRecoveryCode();
+    const [newPasswordHash, nextRecoveryHash] = await Promise.all([
+      createPasswordHash(password),
+      createPasswordHash(nextRecovery.normalized),
+    ]);
+
+    await users.updateOne(
+      { _id: email },
+      {
+        $set: { passwordHash: newPasswordHash, recoveryCodeHash: nextRecoveryHash },
+        $unset: { recoveryFailedAttempts: '', recoveryLockedUntil: '' },
+      }
+    );
+
+    await Promise.all([
+      sessions.deleteMany({ userId: userRecord.id }),
+      passwordResets.deleteMany({ userId: userRecord.id }),
+    ]);
+
+    const authUser = { id: userRecord.id, email: userRecord.email };
+    await createSession(db, authUser, response);
+    response.status(200).json({
+      user: authUser,
+      recoveryCode: nextRecovery.formatted,
+      message: 'পাসওয়ার্ড পরিবর্তন ও লগইন সম্পন্ন হয়েছে! ভবিষ্যতের জন্য নতুন ব্যাকআপ কোডটি সেভ করুন।',
+    });
     return;
   }
 
-  const update = await users.updateOne(
+  // Mode 2: 6-digit Email OTP reset inside the app
+  if (otp) {
+    if (!email || !/^\d{6}$/.test(otp)) {
+      response.status(400).json({ error: 'সঠিক Gmail ও ৬ সংখ্যার কোড দিন।' });
+      return;
+    }
+
+    const activeReset = await passwordResets.findOne({
+      email,
+      otpHash: { $exists: true },
+      expiresAt: { $gt: new Date() },
+    });
+
+    if (!activeReset || !activeReset.otpHash) {
+      response.status(400).json({ error: 'কোডটি মেয়াদোত্তীর্ণ বা পাওয়া যায়নি। নতুন কোড নিন।' });
+      return;
+    }
+
+    const expectedBuf = Buffer.from(activeReset.otpHash, 'utf8');
+    const actualBuf = Buffer.from(hashToken(`${email}:${otp}`), 'utf8');
+    const otpMatches =
+      expectedBuf.length === actualBuf.length && timingSafeEqual(expectedBuf, actualBuf);
+
+    if (!otpMatches) {
+      const nextAttempts = (activeReset.attempts || 0) + 1;
+      if (nextAttempts >= MAX_OTP_ATTEMPTS) {
+        await passwordResets.deleteOne({ _id: activeReset._id });
+        response.status(400).json({ error: 'অনেকবার ভুল কোড দেওয়ায় কোডটি বাতিল হয়েছে। নতুন কোড পাঠান।' });
+      } else {
+        await passwordResets.updateOne({ _id: activeReset._id }, { $set: { attempts: nextAttempts } });
+        response.status(400).json({
+          error: `কোডটি সঠিক নয় (আর ${MAX_OTP_ATTEMPTS - nextAttempts} বার চেষ্টা করা যাবে)।`,
+        });
+      }
+      return;
+    }
+
+    const consumed = await passwordResets.findOneAndDelete({
+      _id: activeReset._id,
+      otpHash: activeReset.otpHash,
+      expiresAt: { $gt: new Date() },
+    });
+    if (!consumed) {
+      response.status(400).json({ error: 'কোডটি মেয়াদোত্তীর্ণ বা আগে ব্যবহার করা হয়েছে।' });
+      return;
+    }
+
+    const update = await users.findOneAndUpdate(
+      { _id: consumed.email },
+      { $set: { passwordHash: await createPasswordHash(password) } },
+      { returnDocument: 'after', projection: { _id: 0, id: 1, email: 1 } }
+    );
+    if (!update) {
+      response.status(400).json({ error: 'এই account আর পাওয়া যাচ্ছে না।' });
+      return;
+    }
+
+    await Promise.all([
+      sessions.deleteMany({ userId: consumed.userId }),
+      passwordResets.deleteMany({ userId: consumed.userId }),
+    ]);
+
+    const authUser = { id: update.id, email: update.email };
+    await createSession(db, authUser, response);
+    response.status(200).json({
+      user: authUser,
+      message: 'পাসওয়ার্ড পরিবর্তন ও লগইন সম্পন্ন হয়েছে!',
+    });
+    return;
+  }
+
+  // Mode 3: Email Reset Link Token (/#reset=...)
+  if (typeof token !== 'string' || token.length < 32 || token.length > 128) {
+    response.status(400).json({ error: 'রিসেট লিংক বা ৬ সংখ্যার কোড সঠিক নয়।' });
+    return;
+  }
+
+  const tokenHash = hashToken(token);
+  const reset = await passwordResets.findOneAndDelete({
+    $or: [{ tokenHash }, { _id: tokenHash }],
+    expiresAt: { $gt: new Date() },
+  });
+  if (!reset) {
+    response.status(400).json({ error: 'Reset link মেয়াদোত্তীর্ণ বা আগে ব্যবহার করা হয়েছে। নতুন কোড/লিংক নিন।' });
+    return;
+  }
+
+  const updatedUser = await users.findOneAndUpdate(
     { _id: reset.email },
-    { $set: { passwordHash: await createPasswordHash(password) } }
+    { $set: { passwordHash: await createPasswordHash(password) } },
+    { returnDocument: 'after', projection: { _id: 0, id: 1, email: 1 } }
   );
-  if (update.matchedCount !== 1) {
+  if (!updatedUser) {
     response.status(400).json({ error: 'এই account আর পাওয়া যাচ্ছে না।' });
     return;
   }
@@ -727,7 +926,39 @@ async function handleResetPassword(
     sessions.deleteMany({ userId: reset.userId }),
     passwordResets.deleteMany({ userId: reset.userId }),
   ]);
-  response.status(200).json({ message: 'Password বদলানো হয়েছে। নতুন password দিয়ে লগইন করুন।' });
+
+  const authUser = { id: updatedUser.id, email: updatedUser.email };
+  await createSession(db, authUser, response);
+  response.status(200).json({
+    user: authUser,
+    message: 'পাসওয়ার্ড পরিবর্তন ও লগইন সম্পন্ন হয়েছে!',
+  });
+}
+
+async function handleGenerateRecoveryCode(
+  db: Db,
+  request: AuthRequest,
+  response: AuthResponse
+): Promise<void> {
+  const authUser = await getAuthenticatedUser(request);
+  if (!authUser) {
+    response.status(401).json({ error: 'প্রথমে লগইন করুন।' });
+    return;
+  }
+
+  const recovery = generateBackupRecoveryCode();
+  const recoveryCodeHash = await createPasswordHash(recovery.normalized);
+  const { users } = getAuthCollections(db);
+
+  await users.updateOne(
+    { _id: authUser.email },
+    {
+      $set: { recoveryCodeHash },
+      $unset: { recoveryFailedAttempts: '', recoveryLockedUntil: '' },
+    }
+  );
+
+  response.status(200).json({ recoveryCode: recovery.formatted });
 }
 
 async function verifyPassword(password: string, storedHash: string): Promise<boolean> {
@@ -799,6 +1030,7 @@ export async function handleAuthAction(
     'logout',
     'forgot-password',
     'reset-password',
+    'recovery-code',
     'google-start',
     'google-callback',
   ];
@@ -848,6 +1080,10 @@ export async function handleAuthAction(
       await handleResetPassword(db, request, response);
       return;
     }
+    if (action === 'recovery-code') {
+      await handleGenerateRecoveryCode(db, request, response);
+      return;
+    }
     if (action === 'google-callback') {
       await handleGoogleCallback(db, request, response);
       return;
@@ -856,6 +1092,7 @@ export async function handleAuthAction(
       response.status(200).json({
         user: await getAuthenticatedUser(request),
         googleLoginEnabled: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
+        emailRecoveryEnabled: isEmailRecoveryConfigured(),
       });
       return;
     }
