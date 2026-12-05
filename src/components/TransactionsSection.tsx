@@ -102,24 +102,24 @@ export const TransactionsSection: React.FC<TransactionsSectionProps> = ({
       />
 
       {/* Top Action & Calculation Strip */}
-      <div className="rounded-3xl bg-white border border-slate-200 p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="grid grid-cols-3 gap-3 sm:gap-6">
+      <div className="rounded-3xl bg-white border border-slate-200 p-4 sm:p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-6">
           <div>
             <p className="text-xs font-medium text-emerald-700">আয় ({summary.label})</p>
-            <p className="text-lg sm:text-xl font-bold font-mono-num text-emerald-800">
+            <p className="text-lg sm:text-xl font-bold font-mono-num text-emerald-800 mt-0.5">
               {formatCurrency(summary.income)}
             </p>
           </div>
           <div>
             <p className="text-xs font-medium text-rose-700">ব্যয় (পাওনাদারসহ)</p>
-            <p className="text-lg sm:text-xl font-bold font-mono-num text-rose-700">
+            <p className="text-lg sm:text-xl font-bold font-mono-num text-rose-700 mt-0.5">
               {formatCurrency(summary.totalExpense)}
             </p>
             <p className="text-[11px] text-slate-500 mt-0.5 truncate">
               নগদ {formatCurrency(summary.cashExpense)} + পাওনাদার {formatCurrency(summary.payable)}
             </p>
           </div>
-          <div>
+          <div className="col-span-2 sm:col-span-1 pt-2.5 border-t border-slate-100 sm:pt-0 sm:border-t-0 flex items-center justify-between sm:block">
             <p className="text-xs font-medium text-slate-600">নিট ব্যালেন্স</p>
             <p
               className={`text-lg sm:text-xl font-bold font-mono-num ${
@@ -131,29 +131,29 @@ export const TransactionsSection: React.FC<TransactionsSectionProps> = ({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5">
           <button
             type="button"
             onClick={() => onOpenAddTransaction('income')}
-            className="min-h-[44px] inline-flex items-center gap-1.5 rounded-2xl bg-emerald-600 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 hover:bg-emerald-700 active:scale-[0.98] transition-all whitespace-nowrap"
+            className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-2xl bg-emerald-600 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 hover:bg-emerald-700 active:scale-[0.98] transition-all whitespace-nowrap"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4 shrink-0" />
             নতুন আয়
           </button>
           <button
             type="button"
             onClick={() => onOpenAddTransaction('expense')}
-            className="min-h-[44px] inline-flex items-center gap-1.5 rounded-2xl bg-rose-600 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 hover:bg-rose-700 active:scale-[0.98] transition-all whitespace-nowrap"
+            className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-2xl bg-rose-600 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 hover:bg-rose-700 active:scale-[0.98] transition-all whitespace-nowrap"
           >
-            <TrendingDown className="w-4 h-4" />
+            <TrendingDown className="w-4 h-4 shrink-0" />
             নতুন ব্যয়
           </button>
           <button
             type="button"
             onClick={onOpenCalculator}
-            className="min-h-[44px] inline-flex items-center gap-1.5 rounded-2xl bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs sm:text-sm font-semibold px-3.5 py-2.5 hover:bg-indigo-100 transition-colors whitespace-nowrap"
+            className="col-span-2 sm:col-span-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-2xl bg-indigo-50 text-indigo-700 border border-indigo-200 text-xs sm:text-sm font-semibold px-3.5 py-2.5 hover:bg-indigo-100 transition-colors whitespace-nowrap"
           >
-            <Calculator className="w-4 h-4" />
+            <Calculator className="w-4 h-4 shrink-0" />
             ক্যালকুলেটর
           </button>
         </div>
@@ -161,11 +161,11 @@ export const TransactionsSection: React.FC<TransactionsSectionProps> = ({
 
       {/* Filter & Search Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-2xl self-start">
+        <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-2xl w-full sm:w-auto overflow-x-auto no-scrollbar">
           <button
             type="button"
             onClick={() => setFilter('all')}
-            className={`min-h-[40px] px-4 py-1.5 text-xs sm:text-sm font-semibold rounded-xl transition-colors whitespace-nowrap ${
+            className={`min-h-[44px] flex-1 sm:flex-initial px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-xl transition-colors whitespace-nowrap shrink-0 ${
               filter === 'all'
                 ? 'bg-white text-slate-900 shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
@@ -176,7 +176,7 @@ export const TransactionsSection: React.FC<TransactionsSectionProps> = ({
           <button
             type="button"
             onClick={() => setFilter('income')}
-            className={`min-h-[40px] px-4 py-1.5 text-xs sm:text-sm font-semibold rounded-xl transition-colors whitespace-nowrap ${
+            className={`min-h-[44px] flex-1 sm:flex-initial px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-xl transition-colors whitespace-nowrap shrink-0 ${
               filter === 'income'
                 ? 'bg-emerald-600 text-white shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
@@ -187,7 +187,7 @@ export const TransactionsSection: React.FC<TransactionsSectionProps> = ({
           <button
             type="button"
             onClick={() => setFilter('expense')}
-            className={`min-h-[40px] px-4 py-1.5 text-xs sm:text-sm font-semibold rounded-xl transition-colors whitespace-nowrap ${
+            className={`min-h-[44px] flex-1 sm:flex-initial px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-xl transition-colors whitespace-nowrap shrink-0 ${
               filter === 'expense'
                 ? 'bg-rose-600 text-white shadow-sm'
                 : 'text-slate-600 hover:text-slate-900'
@@ -204,7 +204,7 @@ export const TransactionsSection: React.FC<TransactionsSectionProps> = ({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="বিবরণ বা ক্যাটাগরি খুঁজুন..."
-            className="w-full min-h-[44px] pl-10 pr-4 py-2 rounded-2xl bg-white border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            className="w-full min-h-[44px] pl-10 pr-4 py-2 rounded-2xl bg-white border border-slate-200 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
           />
         </div>
       </div>
@@ -212,11 +212,11 @@ export const TransactionsSection: React.FC<TransactionsSectionProps> = ({
       {/* Creditors Included in Expense Section */}
       {activeCreditors.length > 0 && (
         <div className="rounded-3xl bg-amber-50/70 border border-amber-200 overflow-hidden">
-          <div className="px-4 py-3 border-b border-amber-200/80 flex items-center justify-between">
+          <div className="px-4 py-3 border-b border-amber-200/80 flex items-center justify-between gap-2">
             <p className="text-xs sm:text-sm font-bold text-amber-950">
               পাওনাদার (ব্যয় সেকশনে অন্তর্ভুক্ত · {activeCreditors.length} জন)
             </p>
-            <span className="text-xs font-bold font-mono-num text-rose-700">
+            <span className="text-xs font-bold font-mono-num text-rose-700 shrink-0">
               - {formatCurrency(summary.payable)}
             </span>
           </div>
@@ -227,7 +227,7 @@ export const TransactionsSection: React.FC<TransactionsSectionProps> = ({
               return (
                 <div
                   key={`exp-cred-${party.id}`}
-                  className="p-4 flex items-center justify-between gap-3"
+                  className="p-3.5 sm:p-4 flex items-center justify-between gap-2.5 sm:gap-3"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <span className="w-10 h-10 rounded-2xl bg-amber-600 text-white flex items-center justify-center shrink-0">
@@ -249,7 +249,7 @@ export const TransactionsSection: React.FC<TransactionsSectionProps> = ({
                     <button
                       type="button"
                       onClick={() => onOpenPersonLedger(party)}
-                      className="min-h-[40px] inline-flex items-center gap-1 rounded-xl bg-white border border-amber-300 px-3 py-1.5 text-xs font-semibold text-slate-900 hover:bg-amber-100 transition-colors"
+                      className="min-h-[44px] inline-flex items-center gap-1 rounded-xl bg-white border border-amber-300 px-3 py-1.5 text-xs font-semibold text-slate-900 hover:bg-amber-100 transition-colors"
                     >
                       <BookOpen className="w-3.5 h-3.5" />
                       খাতা

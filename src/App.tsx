@@ -7,6 +7,7 @@ import {
   KeyRound,
   LayoutDashboard,
   LogOut,
+  Menu,
   Plus,
   RefreshCw,
   ReceiptText,
@@ -66,6 +67,7 @@ import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PersonLedgerModal } from './components/PersonLedgerModal';
 import { DeleteConfirmationModal } from './components/DeleteConfirmationModal';
+import { MobileMenuSheet, QuickAddSheet } from './components/MobileSheets';
 import { ensurePartyHistory, recalculatePartyFromHistory } from './utils/partyMath';
 import type { TimePeriod } from './utils/periodFilter';
 
@@ -106,6 +108,8 @@ export default function App() {
   const [anchorDate, setAnchorDate] = useState<string>(() => getTodayISO());
   const [isCalculatorOpen, setIsCalculatorOpen] = useState(false);
   const [isNotifDrawerOpen, setIsNotifDrawerOpen] = useState(false);
+  const [isQuickAddOpen, setIsQuickAddOpen] = useState(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isManualSyncing, setIsManualSyncing] = useState(false);
   const [deleteConfirmation, setDeleteConfirmation] =
     useState<DeleteConfirmationState | null>(null);
@@ -1164,11 +1168,16 @@ export default function App() {
     setActiveAlarmPopup(null);
   };
 
-  const navItems: { id: ActiveTab; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-    { id: 'overview', label: 'মূল পাতা', icon: LayoutDashboard },
-    { id: 'transactions', label: 'আয়-ব্যয়', icon: ReceiptText },
-    { id: 'parties', label: 'দেনা-পাওনা', icon: Users },
-    { id: 'alarms', label: 'অ্যালার্ম ও সীমা', icon: AlarmClock },
+  const navItems: {
+    id: ActiveTab;
+    label: string;
+    mobileLabel: string;
+    icon: React.ComponentType<{ className?: string }>;
+  }[] = [
+    { id: 'overview', label: 'মূল পাতা', mobileLabel: 'মূল পাতা', icon: LayoutDashboard },
+    { id: 'transactions', label: 'আয়-ব্যয়', mobileLabel: 'আয়-ব্যয়', icon: ReceiptText },
+    { id: 'parties', label: 'দেনা-পাওনা', mobileLabel: 'দেনা-পাওনা', icon: Users },
+    { id: 'alarms', label: 'অ্যালার্ম ও সীমা', mobileLabel: 'অ্যালার্ম', icon: AlarmClock },
   ];
 
   const urgentCount = notifications.filter((n) => n.level === 'danger' || n.level === 'warning').length;
@@ -1204,18 +1213,26 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 pb-20 md:pb-10">
-      {/* Desktop Top Bar (3-zone contract) + Compact Mobile Header (48px) */}
-      <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-12 md:h-16 flex items-center justify-between gap-4 md:gap-8">
-          {/* Zone 1: Single-element Brand Wordmark */}
-          <button
-            type="button"
-            onClick={() => setActiveTab('overview')}
-            className="text-lg md:text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
-          >
-            TakaLog
-          </button>
+    <div className="min-h-screen bg-slate-50 text-slate-900 pb-24 md:pb-10">
+      {/* Desktop Top Bar (3-zone contract) + Spacious Mobile Header (56px) */}
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 pt-safe">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-3 md:gap-8">
+          {/* Zone 1: Brand Wordmark + Subtle Mobile Sync Feedback */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setActiveTab('overview')}
+              className="min-h-[44px] inline-flex items-center text-lg md:text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap"
+            >
+              TakaLog
+            </button>
+            {(isManualSyncing || isSaving) && (
+              <RefreshCw
+                aria-hidden="true"
+                className="w-3.5 h-3.5 text-emerald-600 animate-spin md:hidden"
+              />
+            )}
+          </div>
 
           {/* Zone 2: Desktop Nav Links */}
           <nav className="hidden md:flex items-center gap-6">
@@ -1239,14 +1256,14 @@ export default function App() {
           </nav>
 
           {/* Zone 3: Primary Action & Utility Triggers */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => void handleManualSync()}
               disabled={isManualSyncing}
               aria-label="ডেটা সিঙ্ক করুন"
               title={isManualSyncing || isSaving ? 'সিঙ্ক হচ্ছে...' : 'ডেটা সিঙ্ক করুন'}
-              className="min-h-[40px] min-w-[40px] md:min-h-[44px] md:min-w-[44px] flex items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100 transition-colors"
+              className="hidden md:flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100 transition-colors"
             >
               <Cloud className={`w-5 h-5 ${isManualSyncing || isSaving ? 'text-emerald-600' : ''}`} />
             </button>
@@ -1255,16 +1272,18 @@ export default function App() {
               type="button"
               onClick={() => setIsCalculatorOpen(true)}
               aria-label="ক্যালকুলেটর"
-              className="min-h-[40px] min-w-[40px] md:min-h-[44px] md:min-w-[44px] flex items-center justify-center rounded-xl text-indigo-600 hover:bg-indigo-50 transition-colors"
+              className="hidden md:flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-indigo-600 hover:bg-indigo-50 transition-colors"
             >
               <Calculator className="w-5 h-5" />
             </button>
+
+            <PWAInstallButton />
 
             <button
               type="button"
               onClick={() => setIsNotifDrawerOpen(true)}
               aria-label="নোটিফিকেশন"
-              className="relative min-h-[40px] min-w-[40px] md:min-h-[44px] md:min-w-[44px] flex items-center justify-center rounded-xl text-violet-700 hover:bg-violet-50 transition-colors"
+              className="relative min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-violet-700 hover:bg-violet-50 transition-colors"
             >
               <Bell className="w-5 h-5" />
               {urgentCount > 0 && (
@@ -1274,14 +1293,12 @@ export default function App() {
               )}
             </button>
 
-            <PWAInstallButton />
-
             <button
               type="button"
               onClick={() => setIsRecoveryModalOpen(true)}
               aria-label="পাসওয়ার্ড রিকভারি কোড"
               title="পাসওয়ার্ড রিকভারি কোড"
-              className="min-h-[38px] min-w-[38px] md:min-h-[44px] md:min-w-[44px] flex items-center justify-center rounded-xl text-emerald-700 hover:bg-emerald-50 transition-colors"
+              className="hidden md:flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-emerald-700 hover:bg-emerald-50 transition-colors"
             >
               <KeyRound className="h-5 w-5" />
             </button>
@@ -1292,9 +1309,18 @@ export default function App() {
               disabled={isLoggingOut}
               aria-label="লগআউট"
               title={isLoggingOut ? 'লগআউট হচ্ছে...' : authUser.email}
-              className="min-h-[38px] min-w-[38px] md:min-h-[44px] md:min-w-[44px] flex items-center justify-center rounded-xl text-rose-700 hover:bg-rose-50 transition-colors disabled:opacity-50"
+              className="hidden md:flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-rose-700 hover:bg-rose-50 transition-colors disabled:opacity-50"
             >
               <LogOut className="h-5 w-5" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsMobileMenuOpen(true)}
+              aria-label="মেনু ও অ্যাকাউন্ট"
+              className="md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors"
+            >
+              <Menu className="w-5 h-5" />
             </button>
 
             <button
@@ -1310,7 +1336,7 @@ export default function App() {
       </header>
 
       {/* Main Content Container */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-5 sm:py-7">
+      <main className="max-w-7xl mx-auto px-3.5 sm:px-6 py-4 sm:py-7">
         {syncError && (
           <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
             {syncError}
@@ -1398,13 +1424,13 @@ export default function App() {
         )}
       </main>
 
-      {/* Mobile Bottom Navigation Bar (Thumb Zone, <= 60px) */}
+      {/* Mobile Bottom Navigation Bar (Thumb Zone with Center Quick-Add, 62px) */}
       <nav
         aria-label="মোবাইল নেভিগেশন"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe"
+        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe shadow-[0_-4px_20px_rgba(15,23,42,0.06)]"
       >
-        <div className="grid grid-cols-4 h-[60px] items-center">
-          {navItems.map((item) => {
+        <div className="grid grid-cols-5 h-[62px] items-center px-1">
+          {navItems.slice(0, 2).map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
             return (
@@ -1412,12 +1438,54 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`h-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
+                className={`h-full min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-2xl transition-colors ${
                   isActive ? 'text-emerald-700 font-bold' : 'text-slate-500 hover:text-slate-900'
                 }`}
               >
-                <Icon className="w-5 h-5" />
-                <span className="text-[11px] leading-tight whitespace-nowrap">{item.label}</span>
+                <span
+                  className={`px-3 py-1 rounded-xl transition-colors ${
+                    isActive ? 'bg-emerald-50 text-emerald-700' : ''
+                  }`}
+                >
+                  <Icon className="w-5 h-5" />
+                </span>
+                <span className="text-[10px] leading-tight whitespace-nowrap">{item.mobileLabel}</span>
+              </button>
+            );
+          })}
+
+          {/* Center Thumb Quick-Add Button */}
+          <div className="flex items-center justify-center h-full">
+            <button
+              type="button"
+              onClick={() => setIsQuickAddOpen(true)}
+              aria-label="দ্রুত নতুন হিসাব যোগ করুন"
+              className="w-12 h-11 rounded-2xl bg-emerald-600 text-white shadow-md shadow-emerald-600/25 flex items-center justify-center hover:bg-emerald-700 active:scale-95 transition-all"
+            >
+              <Plus className="w-6 h-6" />
+            </button>
+          </div>
+
+          {navItems.slice(2).map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveTab(item.id)}
+                className={`h-full min-h-[44px] flex flex-col items-center justify-center gap-0.5 rounded-2xl transition-colors ${
+                  isActive ? 'text-emerald-700 font-bold' : 'text-slate-500 hover:text-slate-900'
+                }`}
+              >
+                <span
+                  className={`px-3 py-1 rounded-xl transition-colors ${
+                    isActive ? 'bg-emerald-50 text-emerald-700' : ''
+                  }`}
+                >
+                  <Icon className="w-5 h-5" />
+                </span>
+                <span className="text-[10px] leading-tight whitespace-nowrap">{item.mobileLabel}</span>
               </button>
             );
           })}
@@ -1425,6 +1493,25 @@ export default function App() {
       </nav>
 
       {/* Modals & Drawers */}
+      <QuickAddSheet
+        isOpen={isQuickAddOpen}
+        onClose={() => setIsQuickAddOpen(false)}
+        onSelectTransaction={(type) => setTxModalState({ isOpen: true, type })}
+        onSelectParty={(partyType) => setPartyModalState({ isOpen: true, partyType })}
+        onOpenCalculator={() => setIsCalculatorOpen(true)}
+      />
+
+      <MobileMenuSheet
+        isOpen={isMobileMenuOpen}
+        email={authUser.email}
+        isSyncing={isManualSyncing || isSaving}
+        isLoggingOut={isLoggingOut}
+        onClose={() => setIsMobileMenuOpen(false)}
+        onManualSync={handleManualSync}
+        onOpenCalculator={() => setIsCalculatorOpen(true)}
+        onOpenRecovery={() => setIsRecoveryModalOpen(true)}
+        onLogout={handleLogout}
+      />
       <CalculatorModal
         isOpen={isCalculatorOpen}
         onClose={() => setIsCalculatorOpen(false)}

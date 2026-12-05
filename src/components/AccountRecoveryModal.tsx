@@ -62,10 +62,10 @@ export const AccountRecoveryModal: React.FC<AccountRecoveryModalProps> = ({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden border border-slate-200">
-        <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto my-2.5 sm:hidden" />
+      <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden border border-slate-200 max-h-[92dvh] flex flex-col pb-safe">
+        <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto my-2.5 sm:hidden shrink-0" />
 
-        <div className="bg-gradient-to-r from-emerald-700 via-emerald-600 to-teal-600 p-5 text-white flex items-start justify-between gap-3">
+        <div className="bg-gradient-to-r from-emerald-700 via-emerald-600 to-teal-600 p-5 text-white flex items-start justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3">
             <span className="w-11 h-11 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
               <ShieldCheck className="w-6 h-6" />
@@ -87,7 +87,7 @@ export const AccountRecoveryModal: React.FC<AccountRecoveryModalProps> = ({
           </button>
         </div>
 
-        <div className="p-5 space-y-4">
+        <div className="p-5 space-y-4 overflow-y-auto">
           <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
             ভবিষ্যতে কখনো পাসওয়ার্ড ভুলে গেলে ইমেইল ছাড়াই দ্রুত নতুন পাসওয়ার্ড সেট করতে নিচের{' '}
             <strong>ব্যাকআপ রিকভারি কোড</strong> তৈরি করে নিরাপদ জায়গায় সেভ করে রাখুন।

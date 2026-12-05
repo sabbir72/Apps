@@ -40,9 +40,9 @@ export const BlockerPermissionModal: React.FC<BlockerPermissionModalProps> = ({
       aria-modal="true"
       aria-labelledby="blocker-title"
     >
-      <div className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden border border-rose-200">
+      <div className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden border border-rose-200 max-h-[92dvh] flex flex-col pb-safe">
         {/* Vivid Colorful Blocker Header */}
-        <div className="bg-gradient-to-r from-rose-600 via-red-600 to-amber-600 p-5 text-white">
+        <div className="bg-gradient-to-r from-rose-600 via-red-600 to-amber-600 p-5 text-white shrink-0">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-3">
               <span className="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
@@ -71,7 +71,7 @@ export const BlockerPermissionModal: React.FC<BlockerPermissionModalProps> = ({
           </div>
         </div>
 
-        <div className="p-5 sm:p-6 space-y-4">
+        <div className="p-5 sm:p-6 space-y-4 overflow-y-auto">
           <p className="text-sm text-slate-700 leading-relaxed">
             আপনি <strong className="text-slate-900">“{actionLabel}”</strong> বাবদ{' '}
             <strong className="font-mono-num text-rose-700">

@@ -156,10 +156,10 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
   });
 
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+    <div className="space-y-5 sm:space-y-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
         {/* Blocker & Date Limitation Controls */}
-        <section className="lg:col-span-5 rounded-3xl bg-white border border-slate-200 p-5 sm:p-6 space-y-5">
+        <section className="lg:col-span-5 rounded-3xl bg-white border border-slate-200 p-4 sm:p-6 space-y-4 sm:space-y-5">
           <div className="flex items-start justify-between gap-3">
             <div>
               <h3 className="text-lg font-bold text-slate-900">ব্যয় ব্লকার ও সময়সীমা</h3>
@@ -232,7 +232,7 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
               min={getTodayISO()}
               value={settings.periodEndDate}
               onChange={(e) => onUpdateSettings({ periodEndDate: e.target.value })}
-              className="w-full min-h-[44px] rounded-xl bg-white border border-amber-300 px-3.5 py-2 text-sm font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+              className="w-full min-h-[44px] rounded-xl bg-white border border-amber-300 px-3.5 py-2 text-base sm:text-sm font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
             />
             <p className="text-xs text-amber-900 leading-relaxed">
               টার্গেট তারিখ: <strong>{formatDateBn(settings.periodEndDate)}</strong> ·{' '}
@@ -265,7 +265,7 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
               onChange={(event) =>
                 onUpdateSettings({ savingsTargetAmount: Math.max(0, Number(event.target.value) || 0) })
               }
-              className="min-h-[44px] w-full rounded-xl border border-emerald-200 bg-white px-3.5 py-2 text-sm font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              className="min-h-[44px] w-full rounded-xl border border-emerald-200 bg-white px-3.5 py-2 text-base sm:text-sm font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
 
             <div className="grid grid-cols-[1fr_auto] items-end gap-2">
@@ -284,7 +284,7 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
                       dailySpendingLimitOverride: Math.max(0, Number(event.target.value) || 0),
                     })
                   }
-                  className="min-h-[44px] w-full rounded-xl border border-emerald-200 bg-white px-3.5 py-2 text-sm font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="min-h-[44px] w-full rounded-xl border border-emerald-200 bg-white px-3.5 py-2 text-base sm:text-sm font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
               <button
@@ -364,7 +364,7 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
         </section>
 
         {/* Alarm Scheduler & List */}
-        <section className="lg:col-span-7 rounded-3xl bg-white border border-slate-200 p-5 sm:p-6 space-y-5">
+        <section className="lg:col-span-7 rounded-3xl bg-white border border-slate-200 p-4 sm:p-6 space-y-4 sm:space-y-5">
           <div className="flex items-center justify-between gap-3">
             <div>
               <h3 className="text-lg font-bold text-slate-900">নোটিফিকেশন অ্যালার্ম ও রি-অ্যালার্ম</h3>
@@ -378,7 +378,7 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
           </div>
 
           {/* Add Alarm Form */}
-          <form onSubmit={handleCreateAlarm} className="rounded-2xl bg-slate-50 border border-slate-200 p-4 space-y-3">
+          <form onSubmit={handleCreateAlarm} className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 sm:p-4 space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <input
                 type="text"
@@ -386,14 +386,14 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="অ্যালার্মের শিরোনাম (যেমন: ঘর ভাড়া দেওয়া)"
-                className="min-h-[44px] rounded-xl bg-white border border-slate-200 px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                className="min-h-[44px] rounded-xl bg-white border border-slate-200 px-3.5 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500"
               />
               <input
                 type="datetime-local"
                 required
                 value={datetime}
                 onChange={(e) => setDatetime(e.target.value)}
-                className="min-h-[44px] rounded-xl bg-white border border-slate-200 px-3.5 py-2 text-sm font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                className="min-h-[44px] rounded-xl bg-white border border-slate-200 px-3.5 py-2 text-base sm:text-sm font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500"
               />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
@@ -402,12 +402,12 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="বিস্তারিত নোট (ঐচ্ছিক)"
-                className="sm:col-span-6 min-h-[44px] rounded-xl bg-white border border-slate-200 px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                className="sm:col-span-6 min-h-[44px] rounded-xl bg-white border border-slate-200 px-3.5 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500"
               />
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value as AlarmReminder['category'])}
-                className="sm:col-span-3 min-h-[44px] rounded-xl bg-white border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                className="sm:col-span-3 min-h-[44px] rounded-xl bg-white border border-slate-200 px-3 py-2 text-base sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500"
               >
                 <option value="custom">সাধারণ</option>
                 <option value="creditor">পাওনাদার</option>

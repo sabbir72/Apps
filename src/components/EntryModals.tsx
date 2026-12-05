@@ -71,10 +71,10 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
       aria-modal="true"
       aria-label="নতুন আয় বা ব্যয়"
     >
-      <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden border border-slate-200">
-        <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto my-2.5 sm:hidden" />
+      <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden border border-slate-200 max-h-[92dvh] flex flex-col pb-safe">
+        <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto my-2.5 sm:hidden shrink-0" />
 
-        <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+        <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between shrink-0">
           <h3 className="text-base font-bold text-slate-900">নতুন আয় / ব্যয় হিসাব</h3>
           <button
             type="button"
@@ -86,7 +86,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+        <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto">
           {/* Type Switch */}
           <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-slate-100">
             <button
@@ -129,7 +129,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder={type === 'income' ? 'যেমন: মাসিক বেতন বা ব্যবসা' : 'যেমন: বাজার খরচ বা বাসা ভাড়া'}
-              className="w-full min-h-[44px] rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              className="w-full min-h-[44px] rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2 text-base sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>
 
@@ -156,7 +156,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="w-full min-h-[44px] rounded-2xl bg-slate-50 border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="w-full min-h-[44px] rounded-2xl bg-slate-50 border border-slate-200 px-3 py-2 text-base sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
               >
                 {categories.map((cat) => (
                   <option key={cat} value={cat}>
@@ -183,7 +183,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 type="date"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className="w-full min-h-[44px] rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2 text-sm font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="w-full min-h-[44px] rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2 text-base sm:text-sm font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
             </div>
             <div>
@@ -193,7 +193,7 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
                 value={note}
                 onChange={(e) => setNote(e.target.value)}
                 placeholder="সংক্ষিপ্ত তথ্য"
-                className="w-full min-h-[44px] rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                className="w-full min-h-[44px] rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2 text-base sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
               />
             </div>
           </div>
@@ -281,7 +281,7 @@ export const PartyModal: React.FC<PartyModalProps> = ({
       aria-modal="true"
       aria-label="পাওনাদার বা দেনাদার যোগ করুন"
     >
-      <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden border border-slate-200 max-h-[92vh] flex flex-col">
+      <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden border border-slate-200 max-h-[92dvh] flex flex-col pb-safe">
         <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto my-2.5 sm:hidden shrink-0" />
 
         <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between shrink-0">
@@ -331,7 +331,7 @@ export const PartyModal: React.FC<PartyModalProps> = ({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="যেমন: রহিম স্টোর"
-                className="w-full min-h-[44px] rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full min-h-[44px] rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2 text-base sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
             <div>
@@ -341,7 +341,7 @@ export const PartyModal: React.FC<PartyModalProps> = ({
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="017XX-XXXXXX"
-                className="w-full min-h-[44px] rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2 text-sm font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full min-h-[44px] rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2 text-base sm:text-sm font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
           </div>
@@ -385,7 +385,7 @@ export const PartyModal: React.FC<PartyModalProps> = ({
                 required
                 value={dueDate}
                 onChange={(e) => setDueDate(e.target.value)}
-                className="w-full min-h-[44px] rounded-2xl bg-slate-50 border border-slate-200 px-3 py-2 text-sm font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full min-h-[44px] rounded-2xl bg-slate-50 border border-slate-200 px-3 py-2 text-base sm:text-sm font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
             <div>
@@ -395,12 +395,12 @@ export const PartyModal: React.FC<PartyModalProps> = ({
                 disabled={!alarmEnabled}
                 value={alarmTime}
                 onChange={(e) => setAlarmTime(e.target.value)}
-                className="w-full min-h-[44px] rounded-2xl bg-slate-50 border border-slate-200 px-3 py-2 text-sm font-mono-num text-slate-900 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="w-full min-h-[44px] rounded-2xl bg-slate-50 border border-slate-200 px-3 py-2 text-base sm:text-sm font-mono-num text-slate-900 disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
           </div>
 
-          <label className="flex items-center gap-2.5 text-xs font-semibold text-slate-700 cursor-pointer">
+          <label className="flex items-center gap-2.5 min-h-[40px] text-xs font-semibold text-slate-700 cursor-pointer">
             <input
               type="checkbox"
               checked={alarmEnabled}
@@ -417,7 +417,7 @@ export const PartyModal: React.FC<PartyModalProps> = ({
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="কি বাবদ লেনদেন"
-              className="w-full min-h-[44px] rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full min-h-[44px] rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2 text-base sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
 
@@ -477,10 +477,10 @@ export const SettlePartyModal: React.FC<SettlePartyModalProps> = ({
       aria-modal="true"
       aria-label="টাকা পরিশোধ বা আদায়"
     >
-      <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden border border-slate-200">
-        <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto my-2.5 sm:hidden" />
+      <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden border border-slate-200 max-h-[90dvh] flex flex-col pb-safe">
+        <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto my-2.5 sm:hidden shrink-0" />
 
-        <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+        <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between shrink-0">
           <h3 className="text-base font-bold text-slate-900">
             {isCreditor ? 'পাওনাদার পরিশোধ' : 'দেনাদার থেকে আদায়'}
           </h3>
@@ -494,7 +494,7 @@ export const SettlePartyModal: React.FC<SettlePartyModalProps> = ({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="p-5 space-y-4">
+        <form onSubmit={handleSubmit} className="p-5 space-y-4 overflow-y-auto">
           <div className="rounded-2xl bg-slate-50 border border-slate-200 p-4">
             <p className="text-sm font-bold text-slate-900">{party.name}</p>
             <p className="text-xs text-slate-600 mt-1">

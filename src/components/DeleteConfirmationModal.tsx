@@ -36,7 +36,7 @@ export const DeleteConfirmationModal: React.FC<DeleteConfirmationModalProps> = (
         if (event.target === event.currentTarget) onCancel();
       }}
     >
-      <section className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden border border-rose-200">
+      <section className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden border border-rose-200 pb-safe">
         <div className="relative bg-gradient-to-br from-rose-600 via-orange-600 to-amber-500 p-5 sm:p-6 text-white">
           <div className="absolute -right-7 -top-9 h-28 w-28 rounded-full border-[18px] border-white/10" />
           <div className="relative flex items-center gap-3.5">

@@ -101,11 +101,11 @@ export const CalculatorModal: React.FC<CalculatorModalProps> = ({
       aria-modal="true"
       aria-label="হিসাব ক্যালকুলেটর"
     >
-      <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden border border-slate-200">
-        <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto my-2.5 sm:hidden" />
+      <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden border border-slate-200 max-h-[94dvh] flex flex-col pb-safe">
+        <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto my-2.5 sm:hidden shrink-0" />
 
         {/* Header */}
-        <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between">
+        <div className="px-5 py-3 border-b border-slate-100 flex items-center justify-between shrink-0">
           <div>
             <h3 className="text-base font-bold text-slate-900">হিসাব ক্যালকুলেটর</h3>
             <p className="text-xs text-slate-500">হিসাব করে সরাসরি খাতায় যোগ করুন</p>
@@ -120,55 +120,56 @@ export const CalculatorModal: React.FC<CalculatorModalProps> = ({
           </button>
         </div>
 
-        {/* Display Screen */}
-        <div className="bg-slate-900 text-white px-5 py-5">
-          {history.length > 0 && (
-            <div className="mb-2 flex items-center gap-1.5 text-[11px] text-slate-400 overflow-x-auto whitespace-nowrap">
-              <History className="w-3.5 h-3.5 shrink-0" />
-              <span>{history[0]}</span>
+        <div className="overflow-y-auto flex-1">
+          {/* Display Screen */}
+          <div className="bg-slate-900 text-white px-5 py-4 sm:py-5">
+            {history.length > 0 && (
+              <div className="mb-2 flex items-center gap-1.5 text-[11px] text-slate-400 overflow-x-auto no-scrollbar whitespace-nowrap">
+                <History className="w-3.5 h-3.5 shrink-0" />
+                <span>{history[0]}</span>
+              </div>
+            )}
+            <div className="text-right font-mono-num text-3xl sm:text-4xl font-bold tracking-tight truncate">
+              {display}
             </div>
-          )}
-          <div className="text-right font-mono-num text-3xl sm:text-4xl font-bold tracking-tight truncate">
-            {display}
+            <div className="text-right text-xs text-emerald-400 font-mono-num mt-1">
+              {numericValue > 0 ? `ব্যবহারযোগ্য পরিমাণ: ৳ ${numericValue.toLocaleString('en-IN')}` : 'সংখ্যা লিখুন'}
+            </div>
           </div>
-          <div className="text-right text-xs text-emerald-400 font-mono-num mt-1">
-            {numericValue > 0 ? `ব্যবহারযোগ্য পরিমাণ: ৳ ${numericValue.toLocaleString('en-IN')}` : 'সংখ্যা লিখুন'}
+
+          {/* Keypad */}
+          <div className="p-3.5 sm:p-4 bg-slate-50 grid grid-cols-4 gap-2 sm:gap-2.5">
+            {buttons.flat().map((btn) => {
+              const isOp = ['÷', '×', '-', '+', '%'].includes(btn);
+              const isEq = btn === '=';
+              const isClear = btn === 'C';
+              const isBack = btn === 'BACK';
+
+              return (
+                <button
+                  key={btn}
+                  type="button"
+                  onClick={() => handlePress(btn)}
+                  className={`min-h-[50px] sm:min-h-[52px] rounded-2xl font-mono-num text-lg font-bold flex items-center justify-center active:scale-[0.96] transition-all ${
+                    isEq
+                      ? 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm'
+                      : isClear
+                      ? 'bg-rose-100 text-rose-700 hover:bg-rose-200'
+                      : isBack
+                      ? 'bg-amber-100 text-amber-800 hover:bg-amber-200'
+                      : isOp
+                      ? 'bg-indigo-100 text-indigo-800 hover:bg-indigo-200'
+                      : 'bg-white text-slate-900 border border-slate-200 hover:bg-slate-100 shadow-2xs'
+                  }`}
+                >
+                  {isBack ? <Delete className="w-5 h-5" /> : isEq ? <Equal className="w-5 h-5" /> : btn}
+                </button>
+              );
+            })}
           </div>
-        </div>
 
-        {/* Keypad */}
-        <div className="p-4 bg-slate-50 grid grid-cols-4 gap-2.5">
-          {buttons.flat().map((btn) => {
-            const isOp = ['÷', '×', '-', '+', '%'].includes(btn);
-            const isEq = btn === '=';
-            const isClear = btn === 'C';
-            const isBack = btn === 'BACK';
-
-            return (
-              <button
-                key={btn}
-                type="button"
-                onClick={() => handlePress(btn)}
-                className={`min-h-[52px] rounded-2xl font-mono-num text-lg font-bold flex items-center justify-center active:scale-[0.96] transition-all ${
-                  isEq
-                    ? 'bg-emerald-600 text-white hover:bg-emerald-700 shadow-sm'
-                    : isClear
-                    ? 'bg-rose-100 text-rose-700 hover:bg-rose-200'
-                    : isBack
-                    ? 'bg-amber-100 text-amber-800 hover:bg-amber-200'
-                    : isOp
-                    ? 'bg-indigo-100 text-indigo-800 hover:bg-indigo-200'
-                    : 'bg-white text-slate-900 border border-slate-200 hover:bg-slate-100 shadow-2xs'
-                }`}
-              >
-                {isBack ? <Delete className="w-5 h-5" /> : isEq ? <Equal className="w-5 h-5" /> : btn}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Direct Send-to-Ledger Actions */}
-        <div className="p-4 bg-white border-t border-slate-100">
+          {/* Direct Send-to-Ledger Actions */}
+          <div className="p-4 bg-white border-t border-slate-100">
           <p className="text-xs font-semibold text-slate-600 mb-2.5">
             হিসাবের ফলাফল সরাসরি যোগ করুন:
           </p>
@@ -209,6 +210,7 @@ export const CalculatorModal: React.FC<CalculatorModalProps> = ({
               <UserPlus className="w-4 h-4" />
               দেনাদার যোগ
             </button>
+          </div>
           </div>
         </div>
       </div>

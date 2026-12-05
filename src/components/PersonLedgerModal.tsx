@@ -118,7 +118,7 @@ export const PersonLedgerModal: React.FC<PersonLedgerModalProps> = ({
       aria-modal="true"
       aria-label={`${party.name} ব্যক্তিভিত্তিক খাতা`}
     >
-      <div className="w-full sm:max-w-xl rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden border border-slate-200 max-h-[94vh] flex flex-col">
+      <div className="w-full sm:max-w-xl rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden border border-slate-200 max-h-[94dvh] flex flex-col pb-safe">
         <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto my-2.5 sm:hidden shrink-0" />
 
         {/* Colorful Person Header */}
@@ -178,7 +178,7 @@ export const PersonLedgerModal: React.FC<PersonLedgerModalProps> = ({
               value={party.dueDate}
               onChange={(e) => onUpdateDueDate(party.id, e.target.value)}
               aria-label="শেষ তারিখ পরিবর্তন করুন"
-              className="min-h-[40px] rounded-xl bg-slate-50 border border-slate-200 px-3 py-1.5 text-xs font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500"
+              className="min-h-[44px] rounded-xl bg-slate-50 border border-slate-200 px-3 py-1.5 text-base sm:text-xs font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500"
             />
           </div>
 
@@ -231,7 +231,7 @@ export const PersonLedgerModal: React.FC<PersonLedgerModalProps> = ({
                 type="date"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className="min-h-[44px] rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2 text-sm font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="min-h-[44px] rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2 text-base sm:text-sm font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               />
             </div>
 
@@ -240,7 +240,7 @@ export const PersonLedgerModal: React.FC<PersonLedgerModalProps> = ({
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="বিবরণ / নোট (যেমন: নগদ প্রদান, মাল বাকি, কিস্তি)"
-              className="w-full min-h-[44px] rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full min-h-[44px] rounded-2xl bg-slate-50 border border-slate-200 px-3.5 py-2 text-base sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
 
             {willTriggerBlocker && (
@@ -346,7 +346,7 @@ export const PersonLedgerModal: React.FC<PersonLedgerModalProps> = ({
                           type="button"
                           onClick={() => onDeletePersonTransaction(party.id, entry.id)}
                           aria-label="এই লেনদেনটি মুছুন"
-                          className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                          className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>

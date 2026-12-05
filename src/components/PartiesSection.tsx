@@ -63,21 +63,21 @@ export const PartiesSection: React.FC<PartiesSectionProps> = ({
   return (
     <div className="space-y-5">
       {/* Top Dual Summary Cards */}
-      <div className="grid grid-cols-2 gap-3.5">
+      <div className="grid grid-cols-2 gap-2.5 sm:gap-3.5">
         <button
           type="button"
           onClick={() => setActiveType((prev) => (prev === 'creditor' ? 'all' : 'creditor'))}
-          className={`text-left rounded-3xl p-4 sm:p-5 border transition-all min-h-[112px] ${
+          className={`text-left rounded-3xl p-3.5 sm:p-5 border transition-all min-h-[106px] sm:min-h-[112px] active:scale-[0.99] ${
             activeType === 'creditor'
               ? 'bg-gradient-to-br from-amber-500 to-orange-600 text-white border-amber-600 shadow-md shadow-amber-900/10'
               : 'bg-amber-50 text-amber-950 border-amber-200 hover:bg-amber-100/70'
           }`}
         >
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center justify-between gap-1.5">
             <span className="text-xs sm:text-sm font-semibold">পাওনাদার (ব্যয়ের অংশ)</span>
-            <ArrowUpRight className="w-5 h-5 shrink-0" />
+            <ArrowUpRight className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
           </div>
-          <p className="mt-2 text-2xl sm:text-3xl font-bold font-mono-num">
+          <p className="mt-2 text-xl sm:text-3xl font-bold font-mono-num truncate">
             {formatCurrency(totalPayable)}
           </p>
           <p className={`mt-1 text-xs ${activeType === 'creditor' ? 'text-amber-100' : 'text-amber-800'}`}>
@@ -88,17 +88,17 @@ export const PartiesSection: React.FC<PartiesSectionProps> = ({
         <button
           type="button"
           onClick={() => setActiveType((prev) => (prev === 'debtor' ? 'all' : 'debtor'))}
-          className={`text-left rounded-3xl p-4 sm:p-5 border transition-all min-h-[112px] ${
+          className={`text-left rounded-3xl p-3.5 sm:p-5 border transition-all min-h-[106px] sm:min-h-[112px] active:scale-[0.99] ${
             activeType === 'debtor'
               ? 'bg-gradient-to-br from-indigo-600 to-blue-600 text-white border-indigo-700 shadow-md shadow-indigo-900/10'
               : 'bg-indigo-50 text-indigo-950 border-indigo-200 hover:bg-indigo-100/70'
           }`}
         >
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center justify-between gap-1.5">
             <span className="text-xs sm:text-sm font-semibold">দেনাদার (পাবো)</span>
-            <ArrowDownLeft className="w-5 h-5 shrink-0" />
+            <ArrowDownLeft className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
           </div>
-          <p className="mt-2 text-2xl sm:text-3xl font-bold font-mono-num">
+          <p className="mt-2 text-xl sm:text-3xl font-bold font-mono-num truncate">
             {formatCurrency(totalReceivable)}
           </p>
           <p className={`mt-1 text-xs ${activeType === 'debtor' ? 'text-indigo-100' : 'text-indigo-800'}`}>
@@ -110,11 +110,11 @@ export const PartiesSection: React.FC<PartiesSectionProps> = ({
       {/* Controls & Search Bar */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center gap-1 p-1 bg-slate-200/70 rounded-2xl">
+          <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-2xl max-w-full overflow-x-auto no-scrollbar">
             <button
               type="button"
               onClick={() => setActiveType('all')}
-              className={`min-h-[40px] px-3.5 py-1.5 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap ${
+              className={`min-h-[44px] px-3.5 py-1.5 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap shrink-0 ${
                 activeType === 'all'
                   ? 'bg-white text-slate-900 shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
@@ -125,7 +125,7 @@ export const PartiesSection: React.FC<PartiesSectionProps> = ({
             <button
               type="button"
               onClick={() => setActiveType('creditor')}
-              className={`min-h-[40px] px-3.5 py-1.5 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap ${
+              className={`min-h-[44px] px-3.5 py-1.5 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap shrink-0 ${
                 activeType === 'creditor'
                   ? 'bg-amber-600 text-white shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
@@ -136,7 +136,7 @@ export const PartiesSection: React.FC<PartiesSectionProps> = ({
             <button
               type="button"
               onClick={() => setActiveType('debtor')}
-              className={`min-h-[40px] px-3.5 py-1.5 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap ${
+              className={`min-h-[44px] px-3.5 py-1.5 text-xs font-semibold rounded-xl transition-colors whitespace-nowrap shrink-0 ${
                 activeType === 'debtor'
                   ? 'bg-indigo-600 text-white shadow-sm'
                   : 'text-slate-600 hover:text-slate-900'
@@ -159,7 +159,7 @@ export const PartiesSection: React.FC<PartiesSectionProps> = ({
           </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
           <div className="relative flex-1 sm:w-56">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -167,14 +167,14 @@ export const PartiesSection: React.FC<PartiesSectionProps> = ({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="ব্যক্তির নাম বা ফোন খুঁজুন..."
-              className="w-full min-h-[44px] pl-10 pr-4 py-2 rounded-2xl bg-white border border-slate-200 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="w-full min-h-[44px] pl-10 pr-4 py-2 rounded-2xl bg-white border border-slate-200 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
           </div>
 
           <button
             type="button"
             onClick={() => onOpenAddParty(activeType === 'debtor' ? 'debtor' : 'creditor')}
-            className="min-h-[44px] inline-flex items-center gap-1.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 shadow-sm active:scale-[0.98] transition-all whitespace-nowrap shrink-0"
+            className="w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 shadow-sm active:scale-[0.98] transition-all whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4" />
             নতুন ব্যক্তি যোগ
@@ -214,7 +214,7 @@ export const PartiesSection: React.FC<PartiesSectionProps> = ({
             return (
               <div
                 key={party.id}
-                className="rounded-3xl bg-white border border-slate-200 p-5 flex flex-col justify-between gap-4 hover:border-slate-300 transition-colors"
+                className="rounded-3xl bg-white border border-slate-200 p-4 sm:p-5 flex flex-col justify-between gap-3.5 sm:gap-4 hover:border-slate-300 transition-colors"
               >
                 <div>
                   <div className="flex items-start justify-between gap-3">
@@ -317,10 +317,11 @@ export const PartiesSection: React.FC<PartiesSectionProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenPersonLedger(party)}
-                    className="min-h-[44px] flex-1 inline-flex items-center justify-center gap-1.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold px-3.5 py-2 transition-colors whitespace-nowrap"
+                    className="min-h-[44px] flex-1 inline-flex items-center justify-center gap-1.5 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white text-xs sm:text-sm font-semibold px-3 sm:px-3.5 py-2 transition-colors whitespace-nowrap"
                   >
                     <BookOpen className="w-4 h-4 shrink-0" />
-                    খাতা / লেনদেন
+                    <span className="sm:hidden">খাতা</span>
+                    <span className="hidden sm:inline">খাতা / লেনদেন</span>
                   </button>
 
                   {!party.isSettled && (

@@ -38,7 +38,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
   const buttonClassName =
     variant === 'auth'
       ? 'min-h-[44px] inline-flex items-center gap-1.5 rounded-2xl bg-white/15 hover:bg-white/25 ring-1 ring-white/25 text-white text-xs font-semibold px-3.5 py-2 active:scale-[0.98] transition-all whitespace-nowrap shrink-0'
-      : 'min-h-[38px] md:min-h-[44px] inline-flex items-center gap-1 rounded-xl bg-emerald-600 text-white text-xs font-semibold px-2.5 sm:px-3 py-1.5 hover:bg-emerald-700 active:scale-[0.98] transition-all whitespace-nowrap shrink-0';
+      : 'min-h-[44px] inline-flex items-center gap-1 rounded-xl bg-emerald-600 text-white text-xs font-semibold px-3 py-2 hover:bg-emerald-700 active:scale-[0.98] transition-all whitespace-nowrap shrink-0';
 
   return (
     <>
@@ -69,10 +69,10 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
             if (event.target === event.currentTarget) setShowGuideModal(false);
           }}
         >
-          <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden border border-slate-200 text-slate-900">
-            <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto my-2.5 sm:hidden" />
+          <div className="w-full sm:max-w-md rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl overflow-hidden border border-slate-200 text-slate-900 max-h-[92dvh] flex flex-col pb-safe">
+            <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto my-2.5 sm:hidden shrink-0" />
 
-            <div className="bg-gradient-to-r from-emerald-600 to-teal-600 p-5 text-white flex items-start justify-between gap-3">
+            <div className="bg-gradient-to-r from-emerald-600 to-teal-600 p-5 text-white flex items-start justify-between gap-3 shrink-0">
               <div className="flex items-center gap-3">
                 <span className="w-11 h-11 rounded-2xl bg-white/20 flex items-center justify-center shrink-0">
                   <Smartphone className="w-6 h-6" />
@@ -96,7 +96,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'h
               </button>
             </div>
 
-            <div className="p-5 space-y-4">
+            <div className="p-5 space-y-4 overflow-y-auto">
               {isIOS ? (
                 <div className="rounded-2xl bg-indigo-50 border border-indigo-200 p-4 space-y-2 text-xs sm:text-sm text-indigo-950">
                   <p className="font-bold flex items-center gap-1.5">

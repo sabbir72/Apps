@@ -212,23 +212,23 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
       />
 
       {/* Main Hero Balance & 4 Metric Cards for Selected Timeframe */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-stretch">
         <div
-          className={`lg:col-span-7 rounded-3xl p-6 text-white shadow-lg transition-colors ${
+          className={`lg:col-span-7 rounded-3xl p-4 sm:p-6 text-white shadow-lg transition-colors ${
             isOverBudget
               ? 'bg-gradient-to-br from-rose-600 via-red-600 to-orange-600 shadow-rose-900/15'
               : 'bg-gradient-to-br from-emerald-600 via-teal-600 to-cyan-700 shadow-emerald-900/15'
           }`}
         >
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="text-sm font-medium text-white/85">
+          <div className="flex items-start justify-between gap-3 sm:gap-4">
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-medium text-white/85">
                 {activeSummary.label} · ব্যালেন্স (আয় - ব্যয় ও পাওনাদার)
               </p>
-              <h2 className="mt-1.5 text-3xl sm:text-4xl font-bold font-mono-num tracking-tight">
+              <h2 className="mt-1.5 text-2xl sm:text-4xl font-bold font-mono-num tracking-tight">
                 {formatCurrency(balance)}
               </h2>
-              <p className="mt-2 text-xs sm:text-sm text-white/90">
+              <p className="mt-1.5 text-xs sm:text-sm text-white/90">
                 আয়ের {spendPercent}% ব্যয় ও পাওনাদারে যুক্ত
                 {period !== 'all' && ` · সর্বমোট ব্যালেন্স: ${formatCurrency(allTimeSummary.balance)}`}
               </p>
@@ -279,11 +279,11 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
           </div>
 
           {/* Quick Actions in Thumb Reach */}
-          <div className="mt-6 grid grid-cols-3 gap-2.5">
+          <div className="mt-5 sm:mt-6 grid grid-cols-3 gap-2 sm:gap-2.5">
             <button
               type="button"
               onClick={() => onOpenAddTransaction('income')}
-              className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-2xl bg-white text-emerald-800 font-semibold text-xs sm:text-sm px-3 py-2.5 shadow-sm hover:bg-emerald-50 active:scale-[0.98] transition-all whitespace-nowrap"
+              className="min-h-[44px] flex items-center justify-center gap-1 rounded-2xl bg-white text-emerald-800 font-semibold text-xs sm:text-sm px-2 sm:px-3 py-2.5 shadow-sm hover:bg-emerald-50 active:scale-[0.98] transition-all whitespace-nowrap"
             >
               <Plus className="w-4 h-4 shrink-0" />
               আয় যোগ
@@ -291,7 +291,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
             <button
               type="button"
               onClick={() => onOpenAddTransaction('expense')}
-              className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-2xl bg-slate-900/90 text-white font-semibold text-xs sm:text-sm px-3 py-2.5 shadow-sm hover:bg-slate-900 active:scale-[0.98] transition-all whitespace-nowrap"
+              className="min-h-[44px] flex items-center justify-center gap-1 rounded-2xl bg-slate-900/90 text-white font-semibold text-xs sm:text-sm px-2 sm:px-3 py-2.5 shadow-sm hover:bg-slate-900 active:scale-[0.98] transition-all whitespace-nowrap"
             >
               <TrendingDown className="w-4 h-4 shrink-0" />
               ব্যয় যোগ
@@ -299,7 +299,7 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
             <button
               type="button"
               onClick={onOpenCalculator}
-              className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-2xl bg-white/15 text-white font-semibold text-xs sm:text-sm px-3 py-2.5 hover:bg-white/25 active:scale-[0.98] transition-all whitespace-nowrap"
+              className="min-h-[44px] flex items-center justify-center gap-1 rounded-2xl bg-white/15 text-white font-semibold text-xs sm:text-sm px-2 sm:px-3 py-2.5 hover:bg-white/25 active:scale-[0.98] transition-all whitespace-nowrap"
             >
               <Calculator className="w-4 h-4 shrink-0" />
               ক্যালকুলেটর
@@ -308,21 +308,21 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
         </div>
 
         {/* 4 Colorful Summary Cards for Selected Timeframe */}
-        <div className="lg:col-span-5 grid grid-cols-2 gap-3.5">
+        <div className="lg:col-span-5 grid grid-cols-2 gap-2.5 sm:gap-3.5">
           <button
             type="button"
             onClick={() => onNavigateTab('transactions')}
-            className="text-left rounded-3xl bg-emerald-50 border border-emerald-200/80 p-4 flex flex-col justify-between hover:bg-emerald-100/70 transition-colors min-h-[120px]"
+            className="text-left rounded-3xl bg-emerald-50 border border-emerald-200/80 p-3.5 sm:p-4 flex flex-col justify-between hover:bg-emerald-100/70 active:scale-[0.99] transition-all min-h-[112px] sm:min-h-[120px]"
           >
             <div className="flex items-center justify-between">
-              <span className="w-10 h-10 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-sm">
-                <TrendingUp className="w-5 h-5" />
+              <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shadow-sm">
+                <TrendingUp className="w-4 h-4 sm:w-5 sm:h-5" />
               </span>
-              <span className="text-xs font-medium text-emerald-700">আয় খাতা</span>
+              <span className="text-[11px] sm:text-xs font-medium text-emerald-700">আয় খাতা</span>
             </div>
-            <div className="mt-3">
+            <div className="mt-2.5 sm:mt-3">
               <p className="text-xs font-medium text-emerald-800">মোট আয়</p>
-              <p className="text-xl sm:text-2xl font-bold text-emerald-950 font-mono-num mt-0.5 truncate">
+              <p className="text-lg sm:text-2xl font-bold text-emerald-950 font-mono-num mt-0.5 truncate">
                 {formatCurrency(activeSummary.income)}
               </p>
               {period !== 'all' && (
@@ -336,17 +336,17 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
           <button
             type="button"
             onClick={() => onNavigateTab('transactions')}
-            className="text-left rounded-3xl bg-rose-50 border border-rose-200/80 p-4 flex flex-col justify-between hover:bg-rose-100/70 transition-colors min-h-[120px]"
+            className="text-left rounded-3xl bg-rose-50 border border-rose-200/80 p-3.5 sm:p-4 flex flex-col justify-between hover:bg-rose-100/70 active:scale-[0.99] transition-all min-h-[112px] sm:min-h-[120px]"
           >
             <div className="flex items-center justify-between">
-              <span className="w-10 h-10 rounded-2xl bg-rose-600 text-white flex items-center justify-center shadow-sm">
-                <Wallet className="w-5 h-5" />
+              <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-rose-600 text-white flex items-center justify-center shadow-sm">
+                <Wallet className="w-4 h-4 sm:w-5 sm:h-5" />
               </span>
-              <span className="text-xs font-medium text-rose-700">ব্যয় খাতা</span>
+              <span className="text-[11px] sm:text-xs font-medium text-rose-700">ব্যয় খাতা</span>
             </div>
-            <div className="mt-3">
+            <div className="mt-2.5 sm:mt-3">
               <p className="text-xs font-medium text-rose-800">ব্যয় (পাওনাদারসহ)</p>
-              <p className="text-xl sm:text-2xl font-bold text-rose-950 font-mono-num mt-0.5 truncate">
+              <p className="text-lg sm:text-2xl font-bold text-rose-950 font-mono-num mt-0.5 truncate">
                 {formatCurrency(activeSummary.totalExpense)}
               </p>
               <p className="text-[11px] text-rose-700 mt-0.5 truncate">
@@ -358,17 +358,17 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
           <button
             type="button"
             onClick={() => onNavigateTab('parties')}
-            className="text-left rounded-3xl bg-amber-50 border border-amber-200/80 p-4 flex flex-col justify-between hover:bg-amber-100/70 transition-colors min-h-[120px]"
+            className="text-left rounded-3xl bg-amber-50 border border-amber-200/80 p-3.5 sm:p-4 flex flex-col justify-between hover:bg-amber-100/70 active:scale-[0.99] transition-all min-h-[112px] sm:min-h-[120px]"
           >
             <div className="flex items-center justify-between">
-              <span className="w-10 h-10 rounded-2xl bg-amber-600 text-white flex items-center justify-center shadow-sm">
-                <ArrowUpRight className="w-5 h-5" />
+              <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-amber-600 text-white flex items-center justify-center shadow-sm">
+                <ArrowUpRight className="w-4 h-4 sm:w-5 sm:h-5" />
               </span>
-              <span className="text-xs font-medium text-amber-800">ব্যয়ে যুক্ত</span>
+              <span className="text-[11px] sm:text-xs font-medium text-amber-800">ব্যয়ে যুক্ত</span>
             </div>
-            <div className="mt-3">
+            <div className="mt-2.5 sm:mt-3">
               <p className="text-xs font-medium text-amber-900">পাওনাদার</p>
-              <p className="text-xl sm:text-2xl font-bold text-amber-950 font-mono-num mt-0.5 truncate">
+              <p className="text-lg sm:text-2xl font-bold text-amber-950 font-mono-num mt-0.5 truncate">
                 {formatCurrency(activeSummary.payable)}
               </p>
               {period !== 'all' && (
@@ -382,17 +382,17 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
           <button
             type="button"
             onClick={() => onNavigateTab('parties')}
-            className="text-left rounded-3xl bg-indigo-50 border border-indigo-200/80 p-4 flex flex-col justify-between hover:bg-indigo-100/70 transition-colors min-h-[120px]"
+            className="text-left rounded-3xl bg-indigo-50 border border-indigo-200/80 p-3.5 sm:p-4 flex flex-col justify-between hover:bg-indigo-100/70 active:scale-[0.99] transition-all min-h-[112px] sm:min-h-[120px]"
           >
             <div className="flex items-center justify-between">
-              <span className="w-10 h-10 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-sm">
-                <ArrowDownLeft className="w-5 h-5" />
+              <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-indigo-600 text-white flex items-center justify-center shadow-sm">
+                <ArrowDownLeft className="w-4 h-4 sm:w-5 sm:h-5" />
               </span>
-              <span className="text-xs font-medium text-indigo-700">পাবো</span>
+              <span className="text-[11px] sm:text-xs font-medium text-indigo-700">পাবো</span>
             </div>
-            <div className="mt-3">
+            <div className="mt-2.5 sm:mt-3">
               <p className="text-xs font-medium text-indigo-900">দেনাদার</p>
-              <p className="text-xl sm:text-2xl font-bold text-indigo-950 font-mono-num mt-0.5 truncate">
+              <p className="text-lg sm:text-2xl font-bold text-indigo-950 font-mono-num mt-0.5 truncate">
                 {formatCurrency(activeSummary.receivable)}
               </p>
               {period !== 'all' && (
@@ -406,20 +406,20 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
           <button
             type="button"
             onClick={() => onNavigateTab('alarms')}
-            className="col-span-2 grid min-h-[88px] grid-cols-[auto_1fr_auto] items-center gap-3 rounded-3xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-left transition-colors hover:bg-emerald-100/70"
+            className="col-span-2 grid min-h-[84px] grid-cols-[auto_1fr_auto] items-center gap-3 rounded-3xl border border-emerald-200 bg-emerald-50 px-3.5 sm:px-4 py-3 text-left transition-all hover:bg-emerald-100/70 active:scale-[0.99]"
           >
-            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-700 text-white shadow-sm">
-              <PiggyBank className="h-5 w-5" />
+            <span className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-2xl bg-emerald-700 text-white shadow-sm">
+              <PiggyBank className="h-4 w-4 sm:h-5 sm:w-5" />
             </span>
             <span className="min-w-0">
               <span className="block text-xs font-semibold text-emerald-800">সঞ্চয়ের লক্ষ্য</span>
-              <span className="mt-0.5 block truncate text-lg font-bold text-emerald-950 font-mono-num">
+              <span className="mt-0.5 block truncate text-base sm:text-lg font-bold text-emerald-950 font-mono-num">
                 {formatCurrency(settings.savingsTargetAmount)}
               </span>
             </span>
-            <span className="text-right">
+            <span className="text-right shrink-0">
               <span className="block text-xs font-semibold text-emerald-800">দৈনিক খরচ</span>
-              <span className="mt-0.5 block text-lg font-bold text-emerald-950 font-mono-num">
+              <span className="mt-0.5 block text-base sm:text-lg font-bold text-emerald-950 font-mono-num">
                 {formatCurrency(dailySafeBudget)}
               </span>
             </span>
@@ -429,11 +429,11 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
 
       {/* Empty State Onboarding Banner */}
       {isCompletelyEmpty && (
-        <div className="rounded-3xl bg-gradient-to-r from-emerald-600 to-teal-600 p-5 sm:p-6 text-white shadow-md">
+        <div className="rounded-3xl bg-gradient-to-r from-emerald-600 to-teal-600 p-4 sm:p-6 text-white shadow-md">
           <div>
-            <h3 className="text-lg font-bold">আপনার অনলাইন হিসাব খাতা প্রস্তুত</h3>
-            <p className="text-sm text-violet-100 mt-1">
-              উপরের বাটন থেকে নতুন আয়-ব্যয় যোগ করুন।
+            <h3 className="text-base sm:text-lg font-bold">আপনার অনলাইন হিসাব খাতা প্রস্তুত</h3>
+            <p className="text-xs sm:text-sm text-emerald-50 mt-1">
+              উপরের বাটন বা নিচের (+) বাটন থেকে নতুন আয়-ব্যয় যোগ করুন।
             </p>
           </div>
         </div>
@@ -462,8 +462,9 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
             </p>
           </div>
 
-          <span className="min-h-[40px] shrink-0 inline-flex items-center gap-1.5 rounded-2xl bg-slate-100 group-hover:bg-slate-200 text-slate-700 text-xs font-semibold px-3.5 py-2 transition-colors whitespace-nowrap">
-            <span>{isSummaryExpanded ? 'সংকুচিত করুন' : 'দেখুন'}</span>
+          <span className="min-h-[44px] shrink-0 inline-flex items-center gap-1.5 rounded-2xl bg-slate-100 group-hover:bg-slate-200 text-slate-700 text-xs font-semibold px-3 sm:px-3.5 py-2 transition-colors whitespace-nowrap">
+            <span className="hidden sm:inline">{isSummaryExpanded ? 'সংকুচিত করুন' : 'দেখুন'}</span>
+            <span className="sm:hidden">{isSummaryExpanded ? 'লুকান' : 'দেখুন'}</span>
             {isSummaryExpanded ? (
               <ChevronUp className="w-4 h-4" />
             ) : (
@@ -552,8 +553,9 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
               </div>
             </div>
 
-            <span className="min-h-[40px] shrink-0 inline-flex items-center gap-1.5 rounded-2xl bg-slate-100 group-hover:bg-slate-200 text-slate-700 text-xs font-semibold px-3.5 py-2 transition-colors whitespace-nowrap">
-              <span>{isCategoryExpanded ? 'সংকুচিত করুন' : 'দেখুন'}</span>
+            <span className="min-h-[44px] shrink-0 inline-flex items-center gap-1.5 rounded-2xl bg-slate-100 group-hover:bg-slate-200 text-slate-700 text-xs font-semibold px-3 sm:px-3.5 py-2 transition-colors whitespace-nowrap">
+              <span className="hidden sm:inline">{isCategoryExpanded ? 'সংকুচিত করুন' : 'দেখুন'}</span>
+              <span className="sm:hidden">{isCategoryExpanded ? 'লুকান' : 'দেখুন'}</span>
               {isCategoryExpanded ? (
                 <ChevronUp className="w-4 h-4" />
               ) : (
