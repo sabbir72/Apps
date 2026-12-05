@@ -28,6 +28,7 @@ export interface AuthenticatedUser {
   id: string;
   email: string;
   name?: string;
+  username?: string;
   phone?: string;
 }
 
@@ -36,6 +37,7 @@ interface UserRecord extends Document {
   id: string;
   email: string;
   name?: string;
+  username?: string;
   phone?: string;
   passwordHash: string;
   recoveryCodeHash?: string;
@@ -78,6 +80,7 @@ interface AuthResponse extends ServerResponse {
 
 interface AuthRequestBody {
   name?: unknown;
+  username?: unknown;
   phone?: unknown;
   email?: unknown;
   password?: unknown;
@@ -136,6 +139,16 @@ function normalizeUserName(value: unknown): string | null {
   return cleaned;
 }
 
+function normalizeUsername(value: unknown): string | null | 'empty' {
+  if (value === undefined || value === null) return 'empty';
+  if (typeof value !== 'string') return null;
+  const cleaned = value.trim().replace(/^@+/, '').toLowerCase();
+  if (!cleaned) return 'empty';
+  if (cleaned.length < 3 || cleaned.length > 30) return null;
+  if (!/^[a-z0-9._-]+$/.test(cleaned) || !/[a-z0-9]/.test(cleaned)) return null;
+  return cleaned;
+}
+
 function normalizeUserPhone(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const cleaned = value.trim().replace(/\s+/g, ' ');
@@ -150,11 +163,15 @@ function toAuthenticatedUser(record: {
   id: string;
   email: string;
   name?: string;
+  username?: string;
   phone?: string;
 }): AuthenticatedUser {
   const user: AuthenticatedUser = { id: record.id, email: record.email };
   if (typeof record.name === 'string' && record.name.trim()) {
     user.name = record.name.trim();
+  }
+  if (typeof record.username === 'string' && record.username.trim()) {
+    user.username = record.username.trim().toLowerCase();
   }
   if (typeof record.phone === 'string' && record.phone.trim()) {
     user.phone = record.phone.trim();
@@ -664,12 +681,19 @@ async function handleRegister(
 ): Promise<void> {
   const body = await parseRequestBody(request);
   const name = normalizeUserName(body?.name);
+  const usernameResult = normalizeUsername(body?.username);
   const phone = normalizeUserPhone(body?.phone);
   const email = normalizeEmail(body?.email);
   const password = body?.password;
 
   if (!name) {
     response.status(400).json({ error: 'আপনার নাম লিখুন (কমপক্ষে ২ অক্ষর)।' });
+    return;
+  }
+  if (usernameResult === null) {
+    response.status(400).json({
+      error: 'সঠিক ইউজারনেম দিন (৩-৩০ অক্ষর, শুধু ইংরেজি ছোট অক্ষর, সংখ্যা, ., _ বা -)।',
+    });
     return;
   }
   if (!phone) {
@@ -690,10 +714,27 @@ async function handleRegister(
     return;
   }
 
+  if (usernameResult !== 'empty') {
+    const existingUsername = await users.findOne(
+      { username: usernameResult },
+      { projection: { _id: 1 } }
+    );
+    if (existingUsername) {
+      response.status(409).json({ error: 'এই ইউজারনেমটি আগেই নেওয়া হয়েছে। অন্য একটি লিখুন।' });
+      return;
+    }
+  }
+
   const passwordHash = await createPasswordHash(password);
   const recovery = generateBackupRecoveryCode();
   const recoveryCodeHash = await createPasswordHash(recovery.normalized);
-  const user: AuthenticatedUser = { id: randomUUID(), email, name, phone };
+  const user: AuthenticatedUser = {
+    id: randomUUID(),
+    email,
+    name,
+    phone,
+    ...(usernameResult !== 'empty' ? { username: usernameResult } : {}),
+  };
   try {
     await users.insertOne({
       _id: email,
@@ -939,7 +980,7 @@ async function handleResetPassword(
     const update = await users.findOneAndUpdate(
       { _id: consumed.email },
       { $set: { passwordHash: await createPasswordHash(password) } },
-      { returnDocument: 'after', projection: { _id: 0, id: 1, email: 1, name: 1, phone: 1 } }
+      { returnDocument: 'after', projection: { _id: 0, id: 1, email: 1, name: 1, username: 1, phone: 1 } }
     );
     if (!update) {
       response.status(400).json({ error: 'এই account আর পাওয়া যাচ্ছে না।' });
@@ -979,7 +1020,7 @@ async function handleResetPassword(
   const updatedUser = await users.findOneAndUpdate(
     { _id: reset.email },
     { $set: { passwordHash: await createPasswordHash(password) } },
-    { returnDocument: 'after', projection: { _id: 0, id: 1, email: 1, name: 1, phone: 1 } }
+    { returnDocument: 'after', projection: { _id: 0, id: 1, email: 1, name: 1, username: 1, phone: 1 } }
   );
   if (!updatedUser) {
     response.status(400).json({ error: 'এই account আর পাওয়া যাচ্ছে না।' });
@@ -1054,28 +1095,65 @@ async function handleProfile(
 
   const body = await parseRequestBody(request);
   const name = normalizeUserName(body?.name);
-  const phone = normalizeUserPhone(body?.phone);
+  const usernameResult = normalizeUsername(body?.username);
+  const rawPhone = body?.phone;
+  const hasPhoneInput = typeof rawPhone === 'string' && rawPhone.trim().length > 0;
+  const phone = hasPhoneInput ? normalizeUserPhone(rawPhone) : null;
 
   if (!name) {
-    response.status(400).json({ error: 'সঠিক নাম লিখুন (কমপক্ষে ২ অক্ষর)।' });
+    response.status(400).json({ error: 'সঠিক ইউজার নাম লিখুন (কমপক্ষে ২ অক্ষর)।' });
     return;
   }
-  if (!phone) {
+  if (usernameResult === null) {
+    response.status(400).json({
+      error: 'সঠিক ইউজারনেম দিন (৩-৩০ অক্ষর, শুধু ইংরেজি ছোট অক্ষর, সংখ্যা, ., _ বা -)।',
+    });
+    return;
+  }
+  if (hasPhoneInput && !phone) {
     response.status(400).json({ error: 'সঠিক মোবাইল নম্বর দিন (যেমন: 017XXXXXXXX)।' });
     return;
   }
 
   const { users } = getAuthCollections(db);
+  if (usernameResult !== 'empty') {
+    const existingUsername = await users.findOne(
+      { username: usernameResult, _id: { $ne: authUser.email } },
+      { projection: { _id: 1 } }
+    );
+    if (existingUsername) {
+      response.status(409).json({ error: 'এই ইউজারনেমটি আগেই নেওয়া হয়েছে। অন্য একটি লিখুন।' });
+      return;
+    }
+  }
+
+  const setFields: Record<string, string> = {
+    name,
+    updatedAt: new Date().toISOString(),
+  };
+  const unsetFields: Record<string, ''> = {};
+
+  if (usernameResult === 'empty') {
+    unsetFields.username = '';
+  } else {
+    setFields.username = usernameResult;
+  }
+
+  if (phone) {
+    setFields.phone = phone;
+  } else if (rawPhone !== undefined) {
+    unsetFields.phone = '';
+  }
+
+  const updateDoc: Record<string, unknown> = { $set: setFields };
+  if (Object.keys(unsetFields).length > 0) {
+    updateDoc.$unset = unsetFields;
+  }
+
   const updated = await users.findOneAndUpdate(
     { _id: authUser.email },
-    {
-      $set: {
-        name,
-        phone,
-        updatedAt: new Date().toISOString(),
-      },
-    },
-    { returnDocument: 'after', projection: { _id: 0, id: 1, email: 1, name: 1, phone: 1 } }
+    updateDoc,
+    { returnDocument: 'after', projection: { _id: 0, id: 1, email: 1, name: 1, username: 1, phone: 1 } }
   );
 
   if (!updated) {
@@ -1129,7 +1207,7 @@ export async function getAuthenticatedUser(
   if (!session) return null;
   const user = await users.findOne(
     { _id: session.userEmail },
-    { projection: { _id: 0, id: 1, email: 1, name: 1, phone: 1 } }
+    { projection: { _id: 0, id: 1, email: 1, name: 1, username: 1, phone: 1 } }
   );
   return user ? toAuthenticatedUser(user) : null;
 }

@@ -4,9 +4,7 @@ import {
   Bell,
   Calculator,
   Cloud,
-  KeyRound,
   LayoutDashboard,
-  LogOut,
   Menu,
   Plus,
   RefreshCw,
@@ -1265,26 +1263,29 @@ export default function App() {
           </nav>
 
           {/* Zone 3: Primary Action & Utility Triggers */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => void handleManualSync()}
-              disabled={isManualSyncing}
-              aria-label="ডেটা সিঙ্ক করুন"
-              title={isManualSyncing || isSaving ? 'সিঙ্ক হচ্ছে...' : 'ডেটা সিঙ্ক করুন'}
-              className="hidden md:flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-slate-600 hover:bg-slate-100 transition-colors"
-            >
-              <Cloud className={`w-5 h-5 ${isManualSyncing || isSaving ? 'text-emerald-600' : ''}`} />
-            </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="hidden md:flex items-center gap-1 rounded-xl border border-slate-200/80 bg-slate-50/80 p-1">
+              <button
+                type="button"
+                onClick={() => void handleManualSync()}
+                disabled={isManualSyncing}
+                aria-label="ডেটা সিঙ্ক করুন"
+                title={isManualSyncing || isSaving ? 'সিঙ্ক হচ্ছে...' : 'ডেটা সিঙ্ক করুন'}
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-slate-600 hover:bg-white hover:text-emerald-700 hover:shadow-xs transition-all"
+              >
+                <Cloud className={`w-4.5 h-4.5 ${isManualSyncing || isSaving ? 'text-emerald-600 animate-pulse' : ''}`} />
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setIsCalculatorOpen(true)}
-              aria-label="ক্যালকুলেটর"
-              className="hidden md:flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-indigo-600 hover:bg-indigo-50 transition-colors"
-            >
-              <Calculator className="w-5 h-5" />
-            </button>
+              <button
+                type="button"
+                onClick={() => setIsCalculatorOpen(true)}
+                aria-label="ক্যালকুলেটর"
+                title="ক্যালকুলেটর"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-lg text-indigo-600 hover:bg-white hover:shadow-xs transition-all"
+              >
+                <Calculator className="w-4.5 h-4.5" />
+              </button>
+            </div>
 
             <PWAInstallButton />
 
@@ -1292,7 +1293,8 @@ export default function App() {
               type="button"
               onClick={() => setIsNotifDrawerOpen(true)}
               aria-label="নোটিফিকেশন"
-              className="relative min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-violet-700 hover:bg-violet-50 transition-colors"
+              title="নোটিফিকেশন"
+              className="relative min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border border-slate-200/80 bg-white text-violet-700 hover:bg-violet-50 transition-colors"
             >
               <Bell className="w-5 h-5" />
               {urgentCount > 0 && (
@@ -1305,33 +1307,20 @@ export default function App() {
             <button
               type="button"
               onClick={() => setIsProfileModalOpen(true)}
-              aria-label="ইউজার প্রোফাইল"
-              title="ইউজার প্রোফাইল"
-              className="hidden md:inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-2 text-sm font-semibold hover:bg-emerald-100 transition-colors shrink-0"
+              aria-label="ইউজার প্রোফাইল ও নিরাপত্তা"
+              title="ইউজার প্রোফাইল, রিকভারি কোড ও লগআউট"
+              className="hidden md:inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-emerald-50 text-emerald-900 border border-emerald-200 px-3 py-2 text-sm font-semibold hover:bg-emerald-100 transition-colors shrink-0"
             >
-              <UserCircle2 className="h-5 w-5 shrink-0" />
-              <span className="max-w-[120px] truncate">{authUser.name || 'প্রোফাইল'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsRecoveryModalOpen(true)}
-              aria-label="পাসওয়ার্ড রিকভারি কোড"
-              title="পাসওয়ার্ড রিকভারি কোড"
-              className="hidden md:flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-emerald-700 hover:bg-emerald-50 transition-colors"
-            >
-              <KeyRound className="h-5 w-5" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => void handleLogout()}
-              disabled={isLoggingOut}
-              aria-label="লগআউট"
-              title={isLoggingOut ? 'লগআউট হচ্ছে...' : authUser.email}
-              className="hidden md:flex min-h-[44px] min-w-[44px] items-center justify-center rounded-xl text-rose-700 hover:bg-rose-50 transition-colors disabled:opacity-50"
-            >
-              <LogOut className="h-5 w-5" />
+              <UserCircle2 className="h-5 w-5 text-emerald-700 shrink-0" />
+              <span className="max-w-[140px] truncate">
+                {authUser.name || (authUser.username ? `@${authUser.username}` : 'নাম যোগ করুন')}
+              </span>
+              {!authUser.name && (
+                <span
+                  aria-hidden="true"
+                  className="w-2 h-2 rounded-full bg-amber-500 shrink-0"
+                />
+              )}
             </button>
 
             <button
@@ -1346,7 +1335,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setTxModalState({ isOpen: true, type: 'expense' })}
-              className="hidden md:inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl bg-slate-900 text-white text-xs font-semibold px-4 py-2 hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0"
+              className="hidden md:inline-flex min-h-[44px] items-center gap-1.5 rounded-2xl bg-slate-900 text-white text-xs font-semibold px-4 py-2 hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 shadow-xs"
             >
               <Plus className="w-4 h-4" />
               নতুন হিসাব
@@ -1528,6 +1517,7 @@ export default function App() {
       <MobileMenuSheet
         isOpen={isMobileMenuOpen}
         userName={authUser.name}
+        username={authUser.username}
         email={authUser.email}
         userPhone={authUser.phone}
         isSyncing={isManualSyncing || isSaving}
@@ -1622,9 +1612,13 @@ export default function App() {
       <UserProfileModal
         isOpen={isProfileModalOpen}
         user={authUser}
+        isSyncing={isManualSyncing || isSaving}
+        isLoggingOut={isLoggingOut}
         onClose={() => setIsProfileModalOpen(false)}
         onUserUpdated={(updatedUser) => setAuthUser(updatedUser)}
         onOpenRecovery={() => setIsRecoveryModalOpen(true)}
+        onManualSync={handleManualSync}
+        onLogout={handleLogout}
       />
 
       <AccountRecoveryModal

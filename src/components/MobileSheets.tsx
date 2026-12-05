@@ -135,6 +135,7 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = ({
 interface MobileMenuSheetProps {
   isOpen: boolean;
   userName?: string;
+  username?: string;
   email: string;
   userPhone?: string;
   isSyncing: boolean;
@@ -150,6 +151,7 @@ interface MobileMenuSheetProps {
 export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = ({
   isOpen,
   userName,
+  username,
   email,
   userPhone,
   isSyncing,
@@ -177,20 +179,34 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = ({
         <div className="w-10 h-1.5 bg-slate-300 rounded-full mx-auto my-2.5 shrink-0" />
 
         <div className="px-5 pb-3.5 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onOpenProfile();
+            }}
+            className="flex items-center gap-3 min-w-0 text-left"
+          >
             <span className="w-11 h-11 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-extrabold text-lg shrink-0">
-              {(userName?.trim() || email).charAt(0).toUpperCase()}
+              {(userName?.trim() || username?.trim() || email).charAt(0).toUpperCase()}
             </span>
             <div className="min-w-0">
-              <p className="text-base font-bold text-slate-900 truncate">
-                {userName || 'নাম সেট করুন'}
-              </p>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <p className="text-base font-bold text-slate-900 truncate">
+                  {userName || 'নাম যোগ করুন'}
+                </p>
+                {username && (
+                  <span className="text-[11px] font-mono-num font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md">
+                    @{username}
+                  </span>
+                )}
+              </div>
               <p className="text-xs text-slate-600 truncate">{email}</p>
               <p className="text-xs font-mono-num text-emerald-700 font-semibold truncate mt-0.5">
-                {userPhone ? `নম্বর: ${userPhone}` : 'নম্বর সেট করা নেই'}
+                {userPhone ? `নম্বর: ${userPhone}` : 'প্রোফাইল খুলতে ট্যাপ করুন'}
               </p>
             </div>
-          </div>
+          </button>
           <button
             type="button"
             onClick={onClose}
@@ -201,77 +217,87 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = ({
           </button>
         </div>
 
-        <div className="p-4 space-y-2.5 overflow-y-auto">
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onOpenProfile();
-            }}
-            className="w-full min-h-[54px] rounded-2xl bg-slate-900 text-white px-4 py-3 flex items-center gap-3 text-left active:scale-[0.99] transition-transform"
-          >
-            <span className="w-9 h-9 rounded-xl bg-white/15 text-white flex items-center justify-center shrink-0">
-              <UserCheck className="w-4 h-4" />
-            </span>
-            <div className="min-w-0">
-              <p className="text-sm font-bold">ইউজার প্রোফাইল</p>
-              <p className="text-xs text-slate-300 truncate">নাম, ইমেইল ও নম্বর দেখুন বা আপডেট করুন</p>
-            </div>
-          </button>
+        <div className="p-4 space-y-4 overflow-y-auto">
+          <div className="space-y-2">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-1">
+              প্রোফাইল ও নিরাপত্তা
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenProfile();
+              }}
+              className="w-full min-h-[54px] rounded-2xl bg-slate-900 text-white px-4 py-3 flex items-center gap-3 text-left active:scale-[0.99] transition-transform"
+            >
+              <span className="w-9 h-9 rounded-xl bg-white/15 text-white flex items-center justify-center shrink-0">
+                <UserCheck className="w-4 h-4" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-sm font-bold">ইউজার প্রোফাইল ও নাম</p>
+                <p className="text-xs text-slate-300 truncate">নাম, ইউজারনেম, ইমেইল ও নম্বর আপডেট করুন</p>
+              </div>
+            </button>
 
-          <button
-            type="button"
-            disabled={isSyncing}
-            onClick={async () => {
-              await onManualSync();
-              onClose();
-            }}
-            className="w-full min-h-[52px] rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3 flex items-center justify-between text-left active:scale-[0.99] transition-transform disabled:opacity-60"
-          >
-            <div className="flex items-center gap-3">
-              <span className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
-                {isSyncing ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Cloud className="w-4 h-4" />}
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenRecovery();
+              }}
+              className="w-full min-h-[52px] rounded-2xl bg-slate-50 border border-slate-200 px-4 py-3 flex items-center gap-3 text-left active:scale-[0.99] transition-transform"
+            >
+              <span className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
+                <KeyRound className="w-4 h-4" />
               </span>
               <div>
-                <p className="text-sm font-bold text-emerald-950">ডেটাবেস সিঙ্ক করুন</p>
-                <p className="text-xs text-emerald-700">সর্বশেষ হিসাব আপডেট আনুন</p>
+                <p className="text-sm font-bold text-slate-900">পাসওয়ার্ড রিকভারি কোড</p>
+                <p className="text-xs text-slate-600">ব্যাকআপ কোড তৈরি ও কপি করুন</p>
               </div>
-            </div>
-          </button>
+            </button>
+          </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onOpenCalculator();
-            }}
-            className="w-full min-h-[52px] rounded-2xl bg-indigo-50 border border-indigo-200 px-4 py-3 flex items-center gap-3 text-left active:scale-[0.99] transition-transform"
-          >
-            <span className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
-              <Calculator className="w-4 h-4" />
-            </span>
-            <div>
-              <p className="text-sm font-bold text-indigo-950">হিসাব ক্যালকুলেটর</p>
-              <p className="text-xs text-indigo-700">যোগ-বিয়োগ করে সরাসরি খাতায় পাঠান</p>
-            </div>
-          </button>
+          <div className="space-y-2">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-1">
+              হিসাব ও সিঙ্ক টুলস
+            </p>
+            <button
+              type="button"
+              disabled={isSyncing}
+              onClick={async () => {
+                await onManualSync();
+                onClose();
+              }}
+              className="w-full min-h-[52px] rounded-2xl bg-emerald-50 border border-emerald-200 px-4 py-3 flex items-center justify-between text-left active:scale-[0.99] transition-transform disabled:opacity-60"
+            >
+              <div className="flex items-center gap-3">
+                <span className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                  {isSyncing ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Cloud className="w-4 h-4" />}
+                </span>
+                <div>
+                  <p className="text-sm font-bold text-emerald-950">ডেটাবেস সিঙ্ক করুন</p>
+                  <p className="text-xs text-emerald-700">সর্বশেষ হিসাব আপডেট আনুন</p>
+                </div>
+              </div>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              onClose();
-              onOpenRecovery();
-            }}
-            className="w-full min-h-[52px] rounded-2xl bg-slate-50 border border-slate-200 px-4 py-3 flex items-center gap-3 text-left active:scale-[0.99] transition-transform"
-          >
-            <span className="w-9 h-9 rounded-xl bg-slate-800 text-white flex items-center justify-center shrink-0">
-              <KeyRound className="w-4 h-4" />
-            </span>
-            <div>
-              <p className="text-sm font-bold text-slate-900">পাসওয়ার্ড রিকভারি কোড</p>
-              <p className="text-xs text-slate-600">ব্যাকআপ কোড তৈরি ও কপি করুন</p>
-            </div>
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenCalculator();
+              }}
+              className="w-full min-h-[52px] rounded-2xl bg-indigo-50 border border-indigo-200 px-4 py-3 flex items-center gap-3 text-left active:scale-[0.99] transition-transform"
+            >
+              <span className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0">
+                <Calculator className="w-4 h-4" />
+              </span>
+              <div>
+                <p className="text-sm font-bold text-indigo-950">হিসাব ক্যালকুলেটর</p>
+                <p className="text-xs text-indigo-700">যোগ-বিয়োগ করে সরাসরি খাতায় পাঠান</p>
+              </div>
+            </button>
+          </div>
 
           <button
             type="button"
