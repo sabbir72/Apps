@@ -60,6 +60,8 @@ export interface BudgetSettings {
   blockerThresholdPercent: number; // default 100 (% of income)
   periodEndDate: string; // YYYY-MM-DD (কত তারিখ পর্যন্ত বাজেট লিমিটেশন)
   soundEnabled: boolean;
+  savingsTargetAmount: number;
+  dailySpendingLimitOverride: number | null;
 }
 
 export interface LedgerState {

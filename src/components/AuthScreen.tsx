@@ -8,6 +8,8 @@ export interface AuthUser {
 
 interface AuthScreenProps {
   onAuthenticated: (user: AuthUser) => void;
+  onGoogleSignIn: () => void;
+  googleError?: string | null;
   resetToken?: string | null;
   onResetComplete: () => void;
 }
@@ -22,6 +24,8 @@ type AuthMode = 'login' | 'register' | 'forgot' | 'reset';
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
   onAuthenticated,
+  onGoogleSignIn,
+  googleError,
   resetToken,
   onResetComplete,
 }) => {
@@ -37,6 +41,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     event.preventDefault();
     setError('');
     setNotice('');
+    if (mode !== 'reset' && !email.trim().toLowerCase().endsWith('@gmail.com')) {
+      setError('শুধু @gmail.com address দিয়ে account খুলুন বা লগইন করুন।');
+      return;
+    }
     setIsSubmitting(true);
 
     try {
@@ -104,6 +112,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 p-6 sm:p-8">
+          {googleError && (
+            <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-sm text-amber-900">
+              {googleError === 'google_not_configured'
+                ? 'Google login এখনো setup হয়নি। পরে আবার চেষ্টা করুন।'
+                : googleError === 'google_gmail_required'
+                ? 'একটি verified @gmail.com account দিয়ে চেষ্টা করুন।'
+                : 'Google login সম্পন্ন হয়নি। আবার চেষ্টা করুন।'}
+            </div>
+          )}
           {error && (
             <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-3 text-sm text-rose-800">
               {error}
@@ -113,6 +130,24 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-3 text-sm text-emerald-900">
               {notice}
             </div>
+          )}
+
+          {(mode === 'login' || mode === 'register') && (
+            <>
+              <button
+                type="button"
+                onClick={onGoogleSignIn}
+                className="inline-flex min-h-12 w-full items-center justify-center gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-800 shadow-sm transition hover:bg-slate-50 hover:shadow focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-emerald-100"
+              >
+                <span aria-hidden="true" className="bg-gradient-to-br from-blue-600 via-red-500 to-amber-500 bg-clip-text text-lg font-black text-transparent">G</span>
+                Google দিয়ে চালিয়ে যান
+              </button>
+              <div className="flex items-center gap-3 text-xs text-slate-400">
+                <span className="h-px flex-1 bg-slate-200" />
+                অথবা password দিয়ে
+                <span className="h-px flex-1 bg-slate-200" />
+              </div>
+            </>
           )}
 
           {!isResetting && (
@@ -130,6 +165,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 onChange={(event) => setEmail(event.target.value)}
                 className="min-h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 text-base text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-100"
               />
+              <p className="mt-1.5 text-xs text-slate-500">শুধু @gmail.com address গ্রহণ করা হবে।</p>
             </div>
           )}
 

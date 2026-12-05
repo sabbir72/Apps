@@ -1,10 +1,13 @@
 import {
+  createPublicKey,
   createHash,
   randomBytes,
   randomUUID,
   scrypt,
   timingSafeEqual,
+  verify as verifySignature,
 } from 'node:crypto';
+import type { JsonWebKey as NodeJsonWebKey } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Collection, Db, Document } from 'mongodb';
 import { getMongoDb } from './server-db.ts';
@@ -49,6 +52,7 @@ interface PasswordResetRecord extends Document {
 
 interface AuthRequest extends IncomingMessage {
   body?: unknown;
+  query?: Record<string, unknown>;
 }
 
 interface AuthResponse extends ServerResponse {
@@ -61,6 +65,28 @@ interface AuthRequestBody {
   password?: unknown;
   token?: unknown;
 }
+
+interface GoogleIdTokenClaims {
+  iss?: string;
+  aud?: string | string[];
+  sub?: string;
+  email?: string;
+  email_verified?: boolean | string;
+  exp?: number;
+  iat?: number;
+  nonce?: string;
+}
+
+interface GoogleJwk extends JsonWebKey {
+  kid?: string;
+  alg?: string;
+  use?: string;
+}
+
+const GOOGLE_STATE_COOKIE = 'takalog_google_state';
+const GOOGLE_NONCE_COOKIE = 'takalog_google_nonce';
+let cachedGoogleKeys: GoogleJwk[] = [];
+let googleKeysExpireAt = 0;
 
 function derivePassword(password: string, salt: Buffer): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -78,7 +104,7 @@ function hashToken(token: string): string {
 function normalizeEmail(value: unknown): string | null {
   if (typeof value !== 'string') return null;
   const email = value.trim().toLowerCase();
-  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return null;
+  if (email.length > 254 || !/^[^\s@]+@gmail\.com$/.test(email)) return null;
   return email;
 }
 
@@ -96,9 +122,15 @@ function readCookie(request: IncomingMessage, name: string): string | null {
   return null;
 }
 
-function cookieValue(token: string, maxAge: number): string {
+function cookieValue(token: string, maxAge: number, name = SESSION_COOKIE): string {
   const secure = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
-  return `${SESSION_COOKIE}=${token}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
+  return `${name}=${token}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
+}
+
+function readQueryValue(request: AuthRequest, key: string): string | null {
+  const value = request.query?.[key];
+  if (typeof value === 'string') return value;
+  return Array.isArray(value) && typeof value[0] === 'string' ? value[0] : null;
 }
 
 function getClientHost(request: IncomingMessage): string | null {
@@ -266,6 +298,240 @@ async function createSession(
   response.setHeader('Set-Cookie', cookieValue(token, SESSION_DURATION_SECONDS));
 }
 
+function getGoogleRedirectUri(request: AuthRequest): { baseUrl: string; redirectUri: string } | null {
+  const baseUrl = getAppBaseUrl(request);
+  if (!baseUrl) return null;
+  const configuredRedirect = process.env.GOOGLE_REDIRECT_URI?.trim();
+  return {
+    baseUrl,
+    redirectUri: configuredRedirect || new URL('/api/auth/google-callback', baseUrl).toString(),
+  };
+}
+
+function redirectToAuthResult(response: AuthResponse, baseUrl: string, error?: string): void {
+  const destination = new URL('/', baseUrl);
+  if (error) destination.searchParams.set('authError', error);
+  response.statusCode = 302;
+  response.setHeader('Location', destination.toString());
+  response.end();
+}
+
+function appendCookies(response: AuthResponse, cookies: string[]): void {
+  const existing = response.getHeader('Set-Cookie');
+  const values = Array.isArray(existing) ? existing.map(String) : existing ? [String(existing)] : [];
+  response.setHeader('Set-Cookie', [...values, ...cookies]);
+}
+
+async function handleGoogleStart(request: AuthRequest, response: AuthResponse): Promise<void> {
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+  const redirect = getGoogleRedirectUri(request);
+  if (!clientId || !clientSecret || !redirect) {
+    if (redirect) {
+      redirectToAuthResult(response, redirect.baseUrl, 'google_not_configured');
+    } else {
+      response.status(503).json({ error: 'Google login setup করা নেই।' });
+    }
+    return;
+  }
+
+  const state = randomBytes(32).toString('base64url');
+  const nonce = randomBytes(32).toString('base64url');
+  appendCookies(response, [
+    cookieValue(state, 600, GOOGLE_STATE_COOKIE),
+    cookieValue(nonce, 600, GOOGLE_NONCE_COOKIE),
+  ]);
+
+  const authorizationUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  authorizationUrl.search = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirect.redirectUri,
+    response_type: 'code',
+    scope: 'openid email profile',
+    state,
+    nonce,
+    prompt: 'select_account',
+  }).toString();
+  response.statusCode = 302;
+  response.setHeader('Location', authorizationUrl.toString());
+  response.end();
+}
+
+async function getGoogleSigningKey(kid: string): Promise<GoogleJwk | null> {
+  if (Date.now() >= googleKeysExpireAt || cachedGoogleKeys.length === 0) {
+    const response = await fetch('https://www.googleapis.com/oauth2/v3/certs');
+    if (!response.ok) throw new Error('Google signing keys unavailable');
+    const body = (await response.json()) as { keys?: GoogleJwk[] };
+    cachedGoogleKeys = Array.isArray(body.keys) ? body.keys : [];
+    const cacheControl = response.headers.get('cache-control') || '';
+    const maxAge = Number(cacheControl.match(/max-age=(\d+)/)?.[1] || 3600);
+    googleKeysExpireAt = Date.now() + Math.max(60, maxAge) * 1000;
+  }
+  return cachedGoogleKeys.find((key) => key.kid === kid && key.kty === 'RSA') || null;
+}
+
+async function verifyGoogleIdToken(
+  token: string,
+  clientId: string,
+  expectedNonce: string
+): Promise<{ sub: string; email: string } | null> {
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+
+  let header: { alg?: string; kid?: string };
+  let claims: GoogleIdTokenClaims;
+  try {
+    header = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8')) as typeof header;
+    claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as GoogleIdTokenClaims;
+  } catch {
+    return null;
+  }
+
+  if (header.alg !== 'RS256' || !header.kid || typeof claims.sub !== 'string' || !claims.sub) {
+    return null;
+  }
+  const audienceMatches =
+    claims.aud === clientId || (Array.isArray(claims.aud) && claims.aud.includes(clientId));
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  if (
+    !audienceMatches ||
+    (claims.iss !== 'https://accounts.google.com' && claims.iss !== 'accounts.google.com') ||
+    typeof claims.exp !== 'number' || claims.exp <= nowSeconds ||
+    typeof claims.iat !== 'number' || claims.iat > nowSeconds + 60 ||
+    (claims.email_verified !== true && claims.email_verified !== 'true') ||
+    typeof claims.nonce !== 'string' ||
+    Buffer.byteLength(claims.nonce) !== Buffer.byteLength(expectedNonce) ||
+    !timingSafeEqual(Buffer.from(claims.nonce), Buffer.from(expectedNonce))
+  ) {
+    return null;
+  }
+
+  const email = normalizeEmail(claims.email);
+  if (!email) return null;
+
+  const key = await getGoogleSigningKey(header.kid);
+  if (!key) return null;
+  const verified = verifySignature(
+    'RSA-SHA256',
+    Buffer.from(`${parts[0]}.${parts[1]}`),
+    createPublicKey({ key: key as unknown as NodeJsonWebKey, format: 'jwk' }),
+    Buffer.from(parts[2], 'base64url')
+  );
+  return verified ? { sub: claims.sub, email } : null;
+}
+
+async function findOrCreateGoogleUser(
+  db: Db,
+  googleUser: { sub: string; email: string }
+): Promise<AuthenticatedUser | null> {
+  const { users } = getAuthCollections(db);
+  const byGoogleId = await users.findOne({ googleSub: googleUser.sub });
+  if (byGoogleId) return { id: byGoogleId.id, email: byGoogleId.email };
+
+  const byEmail = await users.findOne({ _id: googleUser.email });
+  if (byEmail) {
+    if (byEmail.googleSub && byEmail.googleSub !== googleUser.sub) return null;
+    await users.updateOne({ _id: googleUser.email }, { $set: { googleSub: googleUser.sub } });
+    return { id: byEmail.id, email: byEmail.email };
+  }
+
+  const user: UserRecord = {
+    _id: googleUser.email,
+    id: randomUUID(),
+    email: googleUser.email,
+    googleSub: googleUser.sub,
+    passwordHash: '',
+    createdAt: new Date().toISOString(),
+  };
+  try {
+    await users.insertOne(user);
+    return { id: user.id, email: user.email };
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 11000) {
+      const racedUser = await users.findOne({ _id: googleUser.email });
+      if (racedUser && (!racedUser.googleSub || racedUser.googleSub === googleUser.sub)) {
+        await users.updateOne({ _id: googleUser.email }, { $set: { googleSub: googleUser.sub } });
+        return { id: racedUser.id, email: racedUser.email };
+      }
+      return null;
+    }
+    throw error;
+  }
+}
+
+async function handleGoogleCallback(
+  db: Db,
+  request: AuthRequest,
+  response: AuthResponse
+): Promise<void> {
+  const redirect = getGoogleRedirectUri(request);
+  const clientId = process.env.GOOGLE_CLIENT_ID;
+  const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
+  if (!redirect || !clientId || !clientSecret) {
+    response.status(503).json({ error: 'Google login setup করা নেই।' });
+    return;
+  }
+
+  const clearOAuthCookies = [
+    cookieValue('', 0, GOOGLE_STATE_COOKIE),
+    cookieValue('', 0, GOOGLE_NONCE_COOKIE),
+  ];
+  const state = readQueryValue(request, 'state');
+  const code = readQueryValue(request, 'code');
+  const stateCookie = readCookie(request, GOOGLE_STATE_COOKIE);
+  const nonceCookie = readCookie(request, GOOGLE_NONCE_COOKIE);
+  if (
+    readQueryValue(request, 'error') ||
+    !state || !stateCookie ||
+    Buffer.byteLength(state) !== Buffer.byteLength(stateCookie) ||
+    !timingSafeEqual(Buffer.from(state), Buffer.from(stateCookie)) ||
+    !nonceCookie || !code
+  ) {
+    appendCookies(response, clearOAuthCookies);
+    redirectToAuthResult(response, redirect.baseUrl, 'google_signin_failed');
+    return;
+  }
+
+  try {
+    const tokenResponse = await fetch('https://oauth2.googleapis.com/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        code,
+        client_id: clientId,
+        client_secret: clientSecret,
+        redirect_uri: redirect.redirectUri,
+        grant_type: 'authorization_code',
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!tokenResponse.ok) throw new Error('Google token exchange failed');
+    const tokenBody = (await tokenResponse.json()) as { id_token?: unknown };
+    if (typeof tokenBody.id_token !== 'string') throw new Error('Google ID token missing');
+
+    const googleUser = await verifyGoogleIdToken(tokenBody.id_token, clientId, nonceCookie);
+    if (!googleUser) {
+      appendCookies(response, clearOAuthCookies);
+      redirectToAuthResult(response, redirect.baseUrl, 'google_gmail_required');
+      return;
+    }
+
+    const user = await findOrCreateGoogleUser(db, googleUser);
+    if (!user) {
+      appendCookies(response, clearOAuthCookies);
+      redirectToAuthResult(response, redirect.baseUrl, 'google_account_conflict');
+      return;
+    }
+
+    await createSession(db, user, response);
+    appendCookies(response, clearOAuthCookies);
+    redirectToAuthResult(response, redirect.baseUrl);
+  } catch {
+    appendCookies(response, clearOAuthCookies);
+    redirectToAuthResult(response, redirect.baseUrl, 'google_signin_failed');
+  }
+}
+
 async function handleRegister(
   db: Db,
   request: AuthRequest,
@@ -276,7 +542,7 @@ async function handleRegister(
   const password = body?.password;
   if (!email || typeof password !== 'string' || password.length < 12 || password.length > 128) {
     response.status(400).json({
-      error: 'সঠিক ইমেইল দিন এবং পাসওয়ার্ড ১২ থেকে ১২৮ অক্ষরের মধ্যে রাখুন।',
+      error: 'শুধু সঠিক @gmail.com address এবং ১২ থেকে ১২৮ অক্ষরের password ব্যবহার করুন।',
     });
     return;
   }
@@ -328,7 +594,7 @@ async function handleForgotPassword(
   const body = await parseRequestBody(request);
   const email = normalizeEmail(body?.email);
   if (!email) {
-    response.status(400).json({ error: 'সঠিক email address দিন।' });
+    response.status(400).json({ error: 'সঠিক Gmail address দিন।' });
     return;
   }
 
@@ -452,7 +718,7 @@ async function handleLogin(
   const email = normalizeEmail(body?.email);
   const password = body?.password;
   if (!email || typeof password !== 'string' || password.length > 128) {
-    response.status(400).json({ error: 'ইমেইল ও পাসওয়ার্ড সঠিকভাবে দিন।' });
+    response.status(400).json({ error: 'সঠিক Gmail address ও password দিন।' });
     return;
   }
 
@@ -501,19 +767,29 @@ export async function handleAuthAction(
     'logout',
     'forgot-password',
     'reset-password',
+    'google-start',
+    'google-callback',
   ];
   if (!allowedActions.includes(action)) {
     response.status(404).json({ error: 'এন্ডপয়েন্ট পাওয়া যায়নি।' });
     return;
   }
 
-  const expectedMethod = action === 'session' ? 'GET' : 'POST';
+  const expectedMethod =
+    action === 'session' || action === 'google-start' || action === 'google-callback'
+      ? 'GET'
+      : 'POST';
   if (request.method !== expectedMethod) {
     response.status(405).json({ error: 'এই request method অনুমোদিত নয়।' });
     return;
   }
   if (expectedMethod === 'POST' && !hasSameOrigin(request)) {
     response.status(403).json({ error: 'এই request অনুমোদিত নয়।' });
+    return;
+  }
+
+  if (action === 'google-start') {
+    await handleGoogleStart(request, response);
     return;
   }
 
@@ -538,6 +814,10 @@ export async function handleAuthAction(
     }
     if (action === 'reset-password') {
       await handleResetPassword(db, request, response);
+      return;
+    }
+    if (action === 'google-callback') {
+      await handleGoogleCallback(db, request, response);
       return;
     }
     if (action === 'session') {

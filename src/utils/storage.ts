@@ -13,6 +13,8 @@ export function createEmptyLedger(workspaceId: string): LedgerState {
       blockerThresholdPercent: 100,
       periodEndDate: getEndOfMonthISO(),
       soundEnabled: true,
+      savingsTargetAmount: 0,
+      dailySpendingLimitOverride: null,
     },
     updatedAt: new Date().toISOString(),
   };
@@ -33,11 +35,13 @@ function normalizeLoadedLedger(data: LedgerState): LedgerState {
     transactions: Array.isArray(data.transactions) ? data.transactions : [],
     parties: normalizedParties,
     alarms: Array.isArray(data.alarms) ? data.alarms : [],
-    settings: data.settings || {
-      blockerEnabled: true,
-      blockerThresholdPercent: 100,
-      periodEndDate: getEndOfMonthISO(),
-      soundEnabled: true,
+    settings: {
+      blockerEnabled: data.settings?.blockerEnabled ?? true,
+      blockerThresholdPercent: data.settings?.blockerThresholdPercent ?? 100,
+      periodEndDate: data.settings?.periodEndDate ?? getEndOfMonthISO(),
+      soundEnabled: data.settings?.soundEnabled ?? true,
+      savingsTargetAmount: data.settings?.savingsTargetAmount ?? 0,
+      dailySpendingLimitOverride: data.settings?.dailySpendingLimitOverride ?? null,
     },
   };
 }

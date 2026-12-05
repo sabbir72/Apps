@@ -25,6 +25,7 @@ import {
   toLocalDateTimeInput,
 } from '../utils/formatters';
 import { playAlarmSound, requestBrowserNotificationPermission, unlockAlarmAudio } from '../utils/audioAlarm';
+import { calculateDailySpendingLimit } from '../utils/budget';
 
 interface AlarmsAndLimitsSectionProps {
   alarms: AlarmReminder[];
@@ -76,7 +77,18 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
   const periodStatus = getDeadlineStatus(settings.periodEndDate);
   const remainingBudget = totalIncome - totalExpense;
   const daysSafe = Math.max(periodStatus.daysLeft, 1);
-  const dailyLimit = remainingBudget > 0 ? Math.floor(remainingBudget / daysSafe) : 0;
+  const dailyAutoLimit = calculateDailySpendingLimit(
+    remainingBudget,
+    settings.savingsTargetAmount,
+    daysSafe,
+    null
+  );
+  const dailyLimit = calculateDailySpendingLimit(
+    remainingBudget,
+    settings.savingsTargetAmount,
+    daysSafe,
+    settings.dailySpendingLimitOverride
+  );
 
   const handleCreateAlarm = (e: React.FormEvent) => {
     e.preventDefault();
@@ -225,10 +237,77 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
             <p className="text-xs text-amber-900 leading-relaxed">
               টার্গেট তারিখ: <strong>{formatDateBn(settings.periodEndDate)}</strong> ·{' '}
               <strong>{periodStatus.label}</strong>
-              <br />
-              হাতে থাকা টাকা অনুযায়ী প্রতিদিন সর্বোচ্চ ব্যয় করা যাবে:{' '}
-              <strong className="font-mono-num">৳ {dailyLimit.toLocaleString('en-IN')}</strong>
             </p>
+          </div>
+
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-sm font-bold text-emerald-950">দৈনিক খরচ ও সঞ্চয়</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-emerald-800">
+                  সঞ্চয়ের লক্ষ্য বাদ দিয়ে বাকি দিনগুলোর জন্য দৈনিক বাজেট হিসাব হবে।
+                </p>
+              </div>
+              <span className="shrink-0 rounded-xl bg-white px-2.5 py-1.5 text-xs font-bold text-emerald-800">
+                {daysSafe} দিন বাকি
+              </span>
+            </div>
+
+            <label className="block text-xs font-semibold text-slate-700" htmlFor="savings-target">
+              এই বাজেট মেয়াদে সঞ্চয়ের লক্ষ্য (৳)
+            </label>
+            <input
+              id="savings-target"
+              type="number"
+              min="0"
+              step="100"
+              value={settings.savingsTargetAmount}
+              onChange={(event) =>
+                onUpdateSettings({ savingsTargetAmount: Math.max(0, Number(event.target.value) || 0) })
+              }
+              className="min-h-[44px] w-full rounded-xl border border-emerald-200 bg-white px-3.5 py-2 text-sm font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            />
+
+            <div className="grid grid-cols-[1fr_auto] items-end gap-2">
+              <div>
+                <label className="mb-1.5 block text-xs font-semibold text-slate-700" htmlFor="daily-spending-limit">
+                  দৈনিক খরচের সীমা (৳)
+                </label>
+                <input
+                  id="daily-spending-limit"
+                  type="number"
+                  min="0"
+                  step="10"
+                  value={settings.dailySpendingLimitOverride ?? dailyAutoLimit}
+                  onChange={(event) =>
+                    onUpdateSettings({
+                      dailySpendingLimitOverride: Math.max(0, Number(event.target.value) || 0),
+                    })
+                  }
+                  className="min-h-[44px] w-full rounded-xl border border-emerald-200 bg-white px-3.5 py-2 text-sm font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => onUpdateSettings({ dailySpendingLimitOverride: null })}
+                disabled={settings.dailySpendingLimitOverride === null}
+                className="min-h-[44px] rounded-xl border border-emerald-300 bg-white px-3 text-xs font-bold text-emerald-800 transition-colors hover:bg-emerald-100 disabled:cursor-default disabled:opacity-50"
+              >
+                Auto
+              </button>
+            </div>
+
+            <div className="rounded-xl bg-white px-3.5 py-3 text-sm text-emerald-950">
+              <span className="text-xs font-medium text-slate-600">
+                {settings.dailySpendingLimitOverride === null ? 'স্বয়ংক্রিয় পরামর্শ' : 'আপনার নির্ধারিত সীমা'}
+              </span>
+              <strong className="ml-2 font-mono-num">৳ {dailyLimit.toLocaleString('en-IN')}</strong>
+              {settings.dailySpendingLimitOverride !== null && (
+                <span className="ml-2 text-xs text-slate-500">
+                  অটো হিসাব ৳ {dailyAutoLimit.toLocaleString('en-IN')}
+                </span>
+              )}
+            </div>
           </div>
 
           {/* Sound & Fired Alert Controls */}

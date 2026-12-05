@@ -84,6 +84,9 @@ export default function App() {
       ? null
       : new URLSearchParams(window.location.hash.slice(1)).get('reset')
   );
+  const [googleAuthError] = useState<string | null>(() =>
+    typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('authError')
+  );
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState('');
   const [ledger, setLedger] = useState<LedgerState>(() => createEmptyLedger(workspaceId));
@@ -1166,6 +1169,8 @@ export default function App() {
     return (
       <AuthScreen
         onAuthenticated={handleAuthenticated}
+        onGoogleSignIn={() => window.location.assign('/api/auth/google-start')}
+        googleError={googleAuthError}
         resetToken={resetToken}
         onResetComplete={() => {
           setResetToken(null);

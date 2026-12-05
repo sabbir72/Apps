@@ -54,6 +54,8 @@ export interface BudgetSettingsDoc {
   blockerThresholdPercent: number;
   periodEndDate: string;
   soundEnabled: boolean;
+  savingsTargetAmount: number;
+  dailySpendingLimitOverride: number | null;
 }
 
 export interface LedgerSummaryDoc {
@@ -251,6 +253,11 @@ export function normalizeLedgerDocument(
     blockerThresholdPercent: Math.min(200, thresholdRaw),
     periodEndDate: asCleanString(rawSettings.periodEndDate, defaultTodayISO(), 20),
     soundEnabled: asBoolean(rawSettings.soundEnabled, true),
+    savingsTargetAmount: asFiniteNumber(rawSettings.savingsTargetAmount, 0, 0),
+    dailySpendingLimitOverride:
+      typeof rawSettings.dailySpendingLimitOverride === 'number'
+        ? asFiniteNumber(rawSettings.dailySpendingLimitOverride, 0, 0)
+        : null,
   };
 
   const updatedAt =
@@ -315,12 +322,21 @@ export function buildWorkspaceCollectionValidator(): Record<string, unknown> {
         },
         settings: {
           bsonType: 'object',
-          required: ['blockerEnabled', 'blockerThresholdPercent', 'periodEndDate', 'soundEnabled'],
+          required: [
+            'blockerEnabled',
+            'blockerThresholdPercent',
+            'periodEndDate',
+            'soundEnabled',
+            'savingsTargetAmount',
+            'dailySpendingLimitOverride',
+          ],
           properties: {
             blockerEnabled: { bsonType: 'bool' },
             blockerThresholdPercent: { bsonType: 'number', minimum: 10, maximum: 200 },
             periodEndDate: { bsonType: 'string' },
             soundEnabled: { bsonType: 'bool' },
+            savingsTargetAmount: { bsonType: 'number', minimum: 0 },
+            dailySpendingLimitOverride: { bsonType: ['number', 'null'], minimum: 0 },
           },
         },
         transactions: {
@@ -527,6 +543,8 @@ export const SETTINGS_SCHEMA_VALIDATOR: Record<string, unknown> = {
       'blockerThresholdPercent',
       'periodEndDate',
       'soundEnabled',
+      'savingsTargetAmount',
+      'dailySpendingLimitOverride',
       'updatedAt',
     ],
     properties: {
@@ -536,6 +554,8 @@ export const SETTINGS_SCHEMA_VALIDATOR: Record<string, unknown> = {
       blockerThresholdPercent: { bsonType: 'number', minimum: 10, maximum: 200 },
       periodEndDate: { bsonType: 'string' },
       soundEnabled: { bsonType: 'bool' },
+      savingsTargetAmount: { bsonType: 'number', minimum: 0 },
+      dailySpendingLimitOverride: { bsonType: ['number', 'null'], minimum: 0 },
       updatedAt: { bsonType: 'string' },
     },
   },

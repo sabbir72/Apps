@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  PiggyBank,
   Plus,
   ShieldAlert,
   ShieldCheck,
@@ -18,6 +19,7 @@ import {
 } from 'lucide-react';
 import type { BudgetSettings, PartyRecord, Transaction } from '../types/finance';
 import { formatCurrency, formatDateBn, getDeadlineStatus } from '../utils/formatters';
+import { calculateDailySpendingLimit } from '../utils/budget';
 import {
   computePeriodSummary,
   getPeriodRange,
@@ -132,7 +134,12 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
 
   const periodStatus = getDeadlineStatus(settings.periodEndDate);
   const effectiveDaysLeft = Math.max(periodStatus.daysLeft, 1);
-  const dailySafeBudget = allTimeSummary.balance > 0 ? Math.floor(allTimeSummary.balance / effectiveDaysLeft) : 0;
+  const dailySafeBudget = calculateDailySpendingLimit(
+    allTimeSummary.balance,
+    settings.savingsTargetAmount,
+    effectiveDaysLeft,
+    settings.dailySpendingLimitOverride
+  );
 
   const activeParties = parties
     .filter((p) => !p.isSettled && p.totalAmount > p.paidAmount)
@@ -394,6 +401,28 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
                 </p>
               )}
             </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigateTab('alarms')}
+            className="col-span-2 grid min-h-[88px] grid-cols-[auto_1fr_auto] items-center gap-3 rounded-3xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-left transition-colors hover:bg-emerald-100/70"
+          >
+            <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-emerald-700 text-white shadow-sm">
+              <PiggyBank className="h-5 w-5" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-xs font-semibold text-emerald-800">সঞ্চয়ের লক্ষ্য</span>
+              <span className="mt-0.5 block truncate text-lg font-bold text-emerald-950 font-mono-num">
+                {formatCurrency(settings.savingsTargetAmount)}
+              </span>
+            </span>
+            <span className="text-right">
+              <span className="block text-xs font-semibold text-emerald-800">দৈনিক খরচ</span>
+              <span className="mt-0.5 block text-lg font-bold text-emerald-950 font-mono-num">
+                {formatCurrency(dailySafeBudget)}
+              </span>
+            </span>
           </button>
         </div>
       </div>
