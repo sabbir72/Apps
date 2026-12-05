@@ -87,6 +87,7 @@ export default function App() {
   const [googleAuthError] = useState<string | null>(() =>
     typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('authError')
   );
+  const [googleLoginEnabled, setGoogleLoginEnabled] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState('');
   const [ledger, setLedger] = useState<LedgerState>(() => createEmptyLedger(workspaceId));
@@ -132,12 +133,20 @@ export default function App() {
     let cancelled = false;
     fetch('/api/auth/session', { cache: 'no-store', credentials: 'same-origin' })
       .then(async (response) => {
-        if (!response.ok) return null;
-        const result = (await response.json()) as { user?: AuthUser | null };
-        return result.user || null;
+        if (!response.ok) return { user: null, googleLoginEnabled: false };
+        const result = (await response.json()) as {
+          user?: AuthUser | null;
+          googleLoginEnabled?: boolean;
+        };
+        return {
+          user: result.user || null,
+          googleLoginEnabled: result.googleLoginEnabled === true,
+        };
       })
-      .then((user) => {
-        if (cancelled || !user || resetToken) return;
+      .then(({ user, googleLoginEnabled: isGoogleEnabled }) => {
+        if (cancelled) return;
+        setGoogleLoginEnabled(isGoogleEnabled);
+        if (!user || resetToken) return;
         setAuthUser(user);
         setWorkspaceId(user.id);
       })
@@ -1169,6 +1178,7 @@ export default function App() {
     return (
       <AuthScreen
         onAuthenticated={handleAuthenticated}
+          googleLoginEnabled={googleLoginEnabled}
         onGoogleSignIn={() => window.location.assign('/api/auth/google-start')}
         googleError={googleAuthError}
         resetToken={resetToken}

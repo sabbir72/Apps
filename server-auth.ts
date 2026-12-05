@@ -213,18 +213,7 @@ async function sendPasswordResetEmail(email: string, resetUrl: string): Promise<
   const brevoApiKey = process.env.BREVO_API_KEY;
   const resendApiKey = process.env.RESEND_API_KEY;
 
-  const response = brevoApiKey
-    ? await fetch('https://api.brevo.com/v3/smtp/email', {
-        method: 'POST',
-        headers: { 'api-key': brevoApiKey, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sender,
-          to: [{ email }],
-          subject: 'Reset your TakaLog password',
-          htmlContent,
-        }),
-      })
-    : resendApiKey
+  const response = resendApiKey
     ? await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: {
@@ -236,6 +225,17 @@ async function sendPasswordResetEmail(email: string, resetUrl: string): Promise<
           to: [email],
           subject: 'Reset your TakaLog password',
           html: htmlContent,
+        }),
+      })
+    : brevoApiKey
+    ? await fetch('https://api.brevo.com/v3/smtp/email', {
+        method: 'POST',
+        headers: { 'api-key': brevoApiKey, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sender,
+          to: [{ email }],
+          subject: 'Reset your TakaLog password',
+          htmlContent,
         }),
       })
     : null;
@@ -328,7 +328,7 @@ async function handleGoogleStart(request: AuthRequest, response: AuthResponse): 
   const redirect = getGoogleRedirectUri(request);
   if (!clientId || !clientSecret || !redirect) {
     if (redirect) {
-      redirectToAuthResult(response, redirect.baseUrl, 'google_not_configured');
+      redirectToAuthResult(response, redirect.baseUrl);
     } else {
       response.status(503).json({ error: 'Google login setup করা নেই।' });
     }
@@ -580,7 +580,7 @@ async function handleForgotPassword(
   request: AuthRequest,
   response: AuthResponse
 ): Promise<void> {
-  if ((!process.env.BREVO_API_KEY && !process.env.RESEND_API_KEY) || !process.env.AUTH_FROM_EMAIL) {
+  if ((!process.env.RESEND_API_KEY && !process.env.BREVO_API_KEY) || !process.env.AUTH_FROM_EMAIL) {
     response.status(503).json({ error: 'পাসওয়ার্ড রিসেট email service এখনো সেটআপ করা হয়নি।' });
     return;
   }
@@ -821,7 +821,10 @@ export async function handleAuthAction(
       return;
     }
     if (action === 'session') {
-      response.status(200).json({ user: await getAuthenticatedUser(request) });
+      response.status(200).json({
+        user: await getAuthenticatedUser(request),
+        googleLoginEnabled: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
+      });
       return;
     }
 

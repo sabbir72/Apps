@@ -8,6 +8,7 @@ export interface AuthUser {
 
 interface AuthScreenProps {
   onAuthenticated: (user: AuthUser) => void;
+  googleLoginEnabled: boolean;
   onGoogleSignIn: () => void;
   googleError?: string | null;
   resetToken?: string | null;
@@ -24,6 +25,7 @@ type AuthMode = 'login' | 'register' | 'forgot' | 'reset';
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
   onAuthenticated,
+  googleLoginEnabled,
   onGoogleSignIn,
   googleError,
   resetToken,
@@ -112,11 +114,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 p-6 sm:p-8">
-          {googleError && (
+          {googleError && googleError !== 'google_not_configured' && (
             <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-sm text-amber-900">
-              {googleError === 'google_not_configured'
-                ? 'Google login এখনো setup হয়নি। পরে আবার চেষ্টা করুন।'
-                : googleError === 'google_gmail_required'
+              {googleError === 'google_gmail_required'
                 ? 'একটি verified @gmail.com account দিয়ে চেষ্টা করুন।'
                 : 'Google login সম্পন্ন হয়নি। আবার চেষ্টা করুন।'}
             </div>
@@ -132,7 +132,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </div>
           )}
 
-          {(mode === 'login' || mode === 'register') && (
+          {googleLoginEnabled && (mode === 'login' || mode === 'register') && (
             <>
               <button
                 type="button"
