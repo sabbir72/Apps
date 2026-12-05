@@ -27,17 +27,22 @@ const PASSWORD_HASH_LENGTH = 64;
 export interface AuthenticatedUser {
   id: string;
   email: string;
+  name?: string;
+  phone?: string;
 }
 
 interface UserRecord extends Document {
   _id: string;
   id: string;
   email: string;
+  name?: string;
+  phone?: string;
   passwordHash: string;
   recoveryCodeHash?: string;
   recoveryFailedAttempts?: number;
   recoveryLockedUntil?: Date;
   createdAt: string;
+  updatedAt?: string;
   resetEmailSentAt?: Date;
 }
 
@@ -72,6 +77,8 @@ interface AuthResponse extends ServerResponse {
 }
 
 interface AuthRequestBody {
+  name?: unknown;
+  phone?: unknown;
   email?: unknown;
   password?: unknown;
   token?: unknown;
@@ -84,6 +91,7 @@ interface GoogleIdTokenClaims {
   aud?: string | string[];
   sub?: string;
   email?: string;
+  name?: string;
   email_verified?: boolean | string;
   exp?: number;
   iat?: number;
@@ -119,6 +127,39 @@ function normalizeEmail(value: unknown): string | null {
   const email = value.trim().toLowerCase();
   if (email.length > 254 || !/^[^\s@]+@gmail\.com$/.test(email)) return null;
   return email;
+}
+
+function normalizeUserName(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const cleaned = value.trim().replace(/\s+/g, ' ');
+  if (cleaned.length < 2 || cleaned.length > 80) return null;
+  return cleaned;
+}
+
+function normalizeUserPhone(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const cleaned = value.trim().replace(/\s+/g, ' ');
+  if (cleaned.length < 6 || cleaned.length > 20) return null;
+  if (!/^[+0-9()\-\s]+$/.test(cleaned)) return null;
+  const digitsCount = cleaned.replace(/\D/g, '').length;
+  if (digitsCount < 6 || digitsCount > 16) return null;
+  return cleaned;
+}
+
+function toAuthenticatedUser(record: {
+  id: string;
+  email: string;
+  name?: string;
+  phone?: string;
+}): AuthenticatedUser {
+  const user: AuthenticatedUser = { id: record.id, email: record.email };
+  if (typeof record.name === 'string' && record.name.trim()) {
+    user.name = record.name.trim();
+  }
+  if (typeof record.phone === 'string' && record.phone.trim()) {
+    user.phone = record.phone.trim();
+  }
+  return user;
 }
 
 function readCookie(request: IncomingMessage, name: string): string | null {
@@ -446,7 +487,7 @@ async function verifyGoogleIdToken(
   token: string,
   clientId: string,
   expectedNonce: string
-): Promise<{ sub: string; email: string } | null> {
+): Promise<{ sub: string; email: string; name?: string } | null> {
   const parts = token.split('.');
   if (parts.length !== 3) return null;
 
@@ -480,6 +521,7 @@ async function verifyGoogleIdToken(
 
   const email = normalizeEmail(claims.email);
   if (!email) return null;
+  const name = normalizeUserName(claims.name) || undefined;
 
   const key = await getGoogleSigningKey(header.kid);
   if (!key) return null;
@@ -489,41 +531,52 @@ async function verifyGoogleIdToken(
     createPublicKey({ key: key as unknown as NodeJsonWebKey, format: 'jwk' }),
     Buffer.from(parts[2], 'base64url')
   );
-  return verified ? { sub: claims.sub, email } : null;
+  return verified ? { sub: claims.sub, email, ...(name ? { name } : {}) } : null;
 }
 
 async function findOrCreateGoogleUser(
   db: Db,
-  googleUser: { sub: string; email: string }
+  googleUser: { sub: string; email: string; name?: string }
 ): Promise<AuthenticatedUser | null> {
   const { users } = getAuthCollections(db);
   const byGoogleId = await users.findOne({ googleSub: googleUser.sub });
-  if (byGoogleId) return { id: byGoogleId.id, email: byGoogleId.email };
+  if (byGoogleId) {
+    if (!byGoogleId.name && googleUser.name) {
+      await users.updateOne({ _id: byGoogleId._id }, { $set: { name: googleUser.name } });
+      return toAuthenticatedUser({ ...byGoogleId, name: googleUser.name });
+    }
+    return toAuthenticatedUser(byGoogleId);
+  }
 
   const byEmail = await users.findOne({ _id: googleUser.email });
   if (byEmail) {
     if (byEmail.googleSub && byEmail.googleSub !== googleUser.sub) return null;
-    await users.updateOne({ _id: googleUser.email }, { $set: { googleSub: googleUser.sub } });
-    return { id: byEmail.id, email: byEmail.email };
+    const updates: Partial<UserRecord> = { googleSub: googleUser.sub };
+    if (!byEmail.name && googleUser.name) updates.name = googleUser.name;
+    await users.updateOne({ _id: googleUser.email }, { $set: updates });
+    return toAuthenticatedUser({ ...byEmail, ...updates });
   }
 
   const user: UserRecord = {
     _id: googleUser.email,
     id: randomUUID(),
     email: googleUser.email,
+    ...(googleUser.name ? { name: googleUser.name } : {}),
     googleSub: googleUser.sub,
     passwordHash: '',
     createdAt: new Date().toISOString(),
   };
   try {
     await users.insertOne(user);
-    return { id: user.id, email: user.email };
+    return toAuthenticatedUser(user);
   } catch (error) {
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === 11000) {
       const racedUser = await users.findOne({ _id: googleUser.email });
       if (racedUser && (!racedUser.googleSub || racedUser.googleSub === googleUser.sub)) {
-        await users.updateOne({ _id: googleUser.email }, { $set: { googleSub: googleUser.sub } });
-        return { id: racedUser.id, email: racedUser.email };
+        const updates: Partial<UserRecord> = { googleSub: googleUser.sub };
+        if (!racedUser.name && googleUser.name) updates.name = googleUser.name;
+        await users.updateOne({ _id: googleUser.email }, { $set: updates });
+        return toAuthenticatedUser({ ...racedUser, ...updates });
       }
       return null;
     }
@@ -610,8 +663,19 @@ async function handleRegister(
   response: AuthResponse
 ): Promise<void> {
   const body = await parseRequestBody(request);
+  const name = normalizeUserName(body?.name);
+  const phone = normalizeUserPhone(body?.phone);
   const email = normalizeEmail(body?.email);
   const password = body?.password;
+
+  if (!name) {
+    response.status(400).json({ error: 'আপনার নাম লিখুন (কমপক্ষে ২ অক্ষর)।' });
+    return;
+  }
+  if (!phone) {
+    response.status(400).json({ error: 'সঠিক মোবাইল নম্বর দিন (যেমন: 017XXXXXXXX)।' });
+    return;
+  }
   if (!email || typeof password !== 'string' || password.length < 12 || password.length > 128) {
     response.status(400).json({
       error: 'শুধু সঠিক @gmail.com address এবং ১২ থেকে ১২৮ অক্ষরের password ব্যবহার করুন।',
@@ -629,7 +693,7 @@ async function handleRegister(
   const passwordHash = await createPasswordHash(password);
   const recovery = generateBackupRecoveryCode();
   const recoveryCodeHash = await createPasswordHash(recovery.normalized);
-  const user: AuthenticatedUser = { id: randomUUID(), email };
+  const user: AuthenticatedUser = { id: randomUUID(), email, name, phone };
   try {
     await users.insertOne({
       _id: email,
@@ -815,7 +879,7 @@ async function handleResetPassword(
       passwordResets.deleteMany({ userId: userRecord.id }),
     ]);
 
-    const authUser = { id: userRecord.id, email: userRecord.email };
+    const authUser = toAuthenticatedUser(userRecord);
     await createSession(db, authUser, response);
     response.status(200).json({
       user: authUser,
@@ -875,7 +939,7 @@ async function handleResetPassword(
     const update = await users.findOneAndUpdate(
       { _id: consumed.email },
       { $set: { passwordHash: await createPasswordHash(password) } },
-      { returnDocument: 'after', projection: { _id: 0, id: 1, email: 1 } }
+      { returnDocument: 'after', projection: { _id: 0, id: 1, email: 1, name: 1, phone: 1 } }
     );
     if (!update) {
       response.status(400).json({ error: 'এই account আর পাওয়া যাচ্ছে না।' });
@@ -887,7 +951,7 @@ async function handleResetPassword(
       passwordResets.deleteMany({ userId: consumed.userId }),
     ]);
 
-    const authUser = { id: update.id, email: update.email };
+    const authUser = toAuthenticatedUser(update);
     await createSession(db, authUser, response);
     response.status(200).json({
       user: authUser,
@@ -915,7 +979,7 @@ async function handleResetPassword(
   const updatedUser = await users.findOneAndUpdate(
     { _id: reset.email },
     { $set: { passwordHash: await createPasswordHash(password) } },
-    { returnDocument: 'after', projection: { _id: 0, id: 1, email: 1 } }
+    { returnDocument: 'after', projection: { _id: 0, id: 1, email: 1, name: 1, phone: 1 } }
   );
   if (!updatedUser) {
     response.status(400).json({ error: 'এই account আর পাওয়া যাচ্ছে না।' });
@@ -927,7 +991,7 @@ async function handleResetPassword(
     passwordResets.deleteMany({ userId: reset.userId }),
   ]);
 
-  const authUser = { id: updatedUser.id, email: updatedUser.email };
+  const authUser = toAuthenticatedUser(updatedUser);
   await createSession(db, authUser, response);
   response.status(200).json({
     user: authUser,
@@ -972,6 +1036,59 @@ async function verifyPassword(password: string, storedHash: string): Promise<boo
   return timingSafeEqual(actual, expected);
 }
 
+async function handleProfile(
+  db: Db,
+  request: AuthRequest,
+  response: AuthResponse
+): Promise<void> {
+  const authUser = await getAuthenticatedUser(request);
+  if (!authUser) {
+    response.status(401).json({ error: 'প্রথমে লগইন করুন।' });
+    return;
+  }
+
+  if (request.method === 'GET') {
+    response.status(200).json({ user: authUser });
+    return;
+  }
+
+  const body = await parseRequestBody(request);
+  const name = normalizeUserName(body?.name);
+  const phone = normalizeUserPhone(body?.phone);
+
+  if (!name) {
+    response.status(400).json({ error: 'সঠিক নাম লিখুন (কমপক্ষে ২ অক্ষর)।' });
+    return;
+  }
+  if (!phone) {
+    response.status(400).json({ error: 'সঠিক মোবাইল নম্বর দিন (যেমন: 017XXXXXXXX)।' });
+    return;
+  }
+
+  const { users } = getAuthCollections(db);
+  const updated = await users.findOneAndUpdate(
+    { _id: authUser.email },
+    {
+      $set: {
+        name,
+        phone,
+        updatedAt: new Date().toISOString(),
+      },
+    },
+    { returnDocument: 'after', projection: { _id: 0, id: 1, email: 1, name: 1, phone: 1 } }
+  );
+
+  if (!updated) {
+    response.status(404).json({ error: 'এই অ্যাকাউন্ট আর পাওয়া যাচ্ছে না।' });
+    return;
+  }
+
+  response.status(200).json({
+    user: toAuthenticatedUser(updated),
+    message: 'প্রোফাইল তথ্য সফলভাবে সংরক্ষণ করা হয়েছে।',
+  });
+}
+
 async function handleLogin(
   db: Db,
   request: AuthRequest,
@@ -992,7 +1109,7 @@ async function handleLogin(
     return;
   }
 
-  const user = { id: record.id, email: record.email };
+  const user = toAuthenticatedUser(record);
   await createSession(db, user, response);
   response.status(200).json({ user });
 }
@@ -1012,9 +1129,9 @@ export async function getAuthenticatedUser(
   if (!session) return null;
   const user = await users.findOne(
     { _id: session.userEmail },
-    { projection: { _id: 0, id: 1, email: 1 } }
+    { projection: { _id: 0, id: 1, email: 1, name: 1, phone: 1 } }
   );
-  return user ? { id: user.id, email: user.email } : null;
+  return user ? toAuthenticatedUser(user) : null;
 }
 
 export async function handleAuthAction(
@@ -1028,6 +1145,7 @@ export async function handleAuthAction(
     'login',
     'session',
     'logout',
+    'profile',
     'forgot-password',
     'reset-password',
     'recovery-code',
@@ -1039,15 +1157,18 @@ export async function handleAuthAction(
     return;
   }
 
-  const expectedMethod =
-    action === 'session' || action === 'google-start' || action === 'google-callback'
-      ? 'GET'
-      : 'POST';
-  if (request.method !== expectedMethod) {
+  const isMethodAllowed =
+    action === 'profile'
+      ? request.method === 'GET' || request.method === 'POST'
+      : action === 'session' || action === 'google-start' || action === 'google-callback'
+      ? request.method === 'GET'
+      : request.method === 'POST';
+
+  if (!isMethodAllowed) {
     response.status(405).json({ error: 'এই request method অনুমোদিত নয়।' });
     return;
   }
-  if (expectedMethod === 'POST' && !hasSameOrigin(request)) {
+  if (request.method === 'POST' && !hasSameOrigin(request)) {
     response.status(403).json({ error: 'এই request অনুমোদিত নয়।' });
     return;
   }
@@ -1070,6 +1191,10 @@ export async function handleAuthAction(
     }
     if (action === 'login') {
       await handleLogin(db, request, response);
+      return;
+    }
+    if (action === 'profile') {
+      await handleProfile(db, request, response);
       return;
     }
     if (action === 'forgot-password') {

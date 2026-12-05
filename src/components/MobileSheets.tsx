@@ -134,11 +134,14 @@ export const QuickAddSheet: React.FC<QuickAddSheetProps> = ({
 
 interface MobileMenuSheetProps {
   isOpen: boolean;
+  userName?: string;
   email: string;
+  userPhone?: string;
   isSyncing: boolean;
   isLoggingOut: boolean;
   onClose: () => void;
   onManualSync: () => Promise<void>;
+  onOpenProfile: () => void;
   onOpenCalculator: () => void;
   onOpenRecovery: () => void;
   onLogout: () => Promise<void>;
@@ -146,11 +149,14 @@ interface MobileMenuSheetProps {
 
 export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = ({
   isOpen,
+  userName,
   email,
+  userPhone,
   isSyncing,
   isLoggingOut,
   onClose,
   onManualSync,
+  onOpenProfile,
   onOpenCalculator,
   onOpenRecovery,
   onLogout,
@@ -172,12 +178,17 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = ({
 
         <div className="px-5 pb-3.5 border-b border-slate-100 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <span className="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-              <UserCheck className="w-5 h-5" />
+            <span className="w-11 h-11 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-extrabold text-lg shrink-0">
+              {(userName?.trim() || email).charAt(0).toUpperCase()}
             </span>
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-slate-500">সক্রিয় অ্যাকাউন্ট</p>
-              <p className="text-sm font-bold text-slate-900 truncate">{email}</p>
+              <p className="text-base font-bold text-slate-900 truncate">
+                {userName || 'নাম সেট করুন'}
+              </p>
+              <p className="text-xs text-slate-600 truncate">{email}</p>
+              <p className="text-xs font-mono-num text-emerald-700 font-semibold truncate mt-0.5">
+                {userPhone ? `নম্বর: ${userPhone}` : 'নম্বর সেট করা নেই'}
+              </p>
             </div>
           </div>
           <button
@@ -191,6 +202,23 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = ({
         </div>
 
         <div className="p-4 space-y-2.5 overflow-y-auto">
+          <button
+            type="button"
+            onClick={() => {
+              onClose();
+              onOpenProfile();
+            }}
+            className="w-full min-h-[54px] rounded-2xl bg-slate-900 text-white px-4 py-3 flex items-center gap-3 text-left active:scale-[0.99] transition-transform"
+          >
+            <span className="w-9 h-9 rounded-xl bg-white/15 text-white flex items-center justify-center shrink-0">
+              <UserCheck className="w-4 h-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-bold">ইউজার প্রোফাইল</p>
+              <p className="text-xs text-slate-300 truncate">নাম, ইমেইল ও নম্বর দেখুন বা আপডেট করুন</p>
+            </div>
+          </button>
+
           <button
             type="button"
             disabled={isSyncing}

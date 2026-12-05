@@ -159,11 +159,11 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
     <div className="space-y-5 sm:space-y-6">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
         {/* Blocker & Date Limitation Controls */}
-        <section className="lg:col-span-5 rounded-3xl bg-white border border-slate-200 p-4 sm:p-6 space-y-4 sm:space-y-5">
+        <section className="lg:col-span-5 min-w-0 rounded-3xl bg-white border border-slate-200 p-4 sm:p-6 space-y-4 sm:space-y-5">
           <div className="flex items-start justify-between gap-3">
-            <div>
-              <h3 className="text-lg font-bold text-slate-900">ব্যয় ব্লকার ও সময়সীমা</h3>
-              <p className="text-xs text-slate-500 mt-0.5">
+            <div className="min-w-0">
+              <h3 className="text-lg sm:text-xl font-bold text-slate-900">ব্যয় ব্লকার ও সময়সীমা</h3>
+              <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
                 আয়ের চেয়ে ব্যয় বেশি হলে পপআপের মাধ্যমে পারমিশন চাইবে
               </p>
             </div>
@@ -174,9 +174,9 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
 
           {/* Blocker Toggle */}
           <div className="rounded-2xl bg-violet-50/70 border border-violet-200 p-4 flex items-center justify-between gap-3">
-            <div>
-              <p className="text-sm font-bold text-slate-900">কঠোর ব্যয় ব্লকার</p>
-              <p className="text-xs text-slate-600 mt-0.5">
+            <div className="min-w-0">
+              <p className="text-sm sm:text-base font-bold text-slate-900">কঠোর ব্যয় ব্লকার</p>
+              <p className="text-xs sm:text-sm text-slate-600 mt-0.5 leading-relaxed">
                 {settings.blockerEnabled
                   ? 'চালু আছে — সীমা অতিক্রম করলে পপআপ ব্লকার আসবে'
                   : 'বন্ধ আছে — কোনো বাধা ছাড়া ব্যয় যোগ হবে'}
@@ -187,7 +187,7 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
               role="switch"
               aria-checked={settings.blockerEnabled}
               onClick={() => onUpdateSettings({ blockerEnabled: !settings.blockerEnabled })}
-              className={`min-h-[44px] px-4 rounded-xl text-xs font-bold transition-colors shrink-0 ${
+              className={`min-h-[48px] px-4 rounded-xl text-sm font-bold transition-colors shrink-0 ${
                 settings.blockerEnabled
                   ? 'bg-violet-600 text-white hover:bg-violet-700'
                   : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
@@ -199,7 +199,7 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
 
           {/* Blocker Limit Percentage */}
           <div>
-            <div className="flex items-center justify-between text-xs font-semibold text-slate-700 mb-2">
+            <div className="flex items-center justify-between text-xs sm:text-sm font-semibold text-slate-700 mb-2">
               <span>ব্লকার সীমা (মোট আয়ের কত %):</span>
               <span className="font-mono-num text-violet-700">{settings.blockerThresholdPercent}%</span>
             </div>
@@ -209,7 +209,7 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
                   key={pct}
                   type="button"
                   onClick={() => onUpdateSettings({ blockerThresholdPercent: pct })}
-                  className={`min-h-[44px] rounded-xl text-xs font-bold font-mono-num border transition-colors ${
+                  className={`min-h-[48px] rounded-xl text-sm font-bold font-mono-num border transition-colors ${
                     settings.blockerThresholdPercent === pct
                       ? 'bg-violet-600 text-white border-violet-600'
                       : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
@@ -222,38 +222,38 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
           </div>
 
           {/* Date Limitation Picker */}
-          <div className="rounded-2xl bg-amber-50/70 border border-amber-200 p-4 space-y-3">
+          <div className="rounded-2xl bg-amber-50/70 border border-amber-200 p-4 space-y-3 min-w-0">
             <div className="flex items-center gap-2 text-amber-900">
               <CalendarClock className="w-4 h-4 shrink-0" />
-              <span className="text-sm font-bold">বাজেট কত তারিখ পর্যন্ত চলবে (লিমিটেশন)</span>
+              <span className="text-sm sm:text-base font-bold">বাজেট কত তারিখ পর্যন্ত চলবে (লিমিটেশন)</span>
             </div>
             <input
               type="date"
               min={getTodayISO()}
               value={settings.periodEndDate}
               onChange={(e) => onUpdateSettings({ periodEndDate: e.target.value })}
-              className="w-full min-h-[44px] rounded-xl bg-white border border-amber-300 px-3.5 py-2 text-base sm:text-sm font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
+              className="w-full min-w-0 min-h-[48px] rounded-xl bg-white border border-amber-300 px-3.5 py-2 text-base sm:text-sm font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-amber-500"
             />
-            <p className="text-xs text-amber-900 leading-relaxed">
+            <p className="text-xs sm:text-sm text-amber-900 leading-relaxed">
               টার্গেট তারিখ: <strong>{formatDateBn(settings.periodEndDate)}</strong> ·{' '}
               <strong>{periodStatus.label}</strong>
             </p>
           </div>
 
-          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-3">
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-3 min-w-0">
             <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="text-sm font-bold text-emerald-950">দৈনিক খরচ ও সঞ্চয়</p>
-                <p className="mt-0.5 text-xs leading-relaxed text-emerald-800">
+              <div className="min-w-0">
+                <p className="text-sm sm:text-base font-bold text-emerald-950">দৈনিক খরচ ও সঞ্চয়</p>
+                <p className="mt-0.5 text-xs sm:text-sm leading-relaxed text-emerald-800">
                   সঞ্চয়ের লক্ষ্য বাদ দিয়ে বাকি দিনগুলোর জন্য দৈনিক বাজেট হিসাব হবে।
                 </p>
               </div>
-              <span className="shrink-0 rounded-xl bg-white px-2.5 py-1.5 text-xs font-bold text-emerald-800">
+              <span className="shrink-0 rounded-xl bg-white px-3 py-1.5 text-xs sm:text-sm font-bold text-emerald-800">
                 {daysSafe} দিন বাকি
               </span>
             </div>
 
-            <label className="block text-xs font-semibold text-slate-700" htmlFor="savings-target">
+            <label className="block text-xs sm:text-sm font-semibold text-slate-700" htmlFor="savings-target">
               এই বাজেট মেয়াদে সঞ্চয়ের লক্ষ্য (৳)
             </label>
             <input
@@ -265,12 +265,12 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
               onChange={(event) =>
                 onUpdateSettings({ savingsTargetAmount: Math.max(0, Number(event.target.value) || 0) })
               }
-              className="min-h-[44px] w-full rounded-xl border border-emerald-200 bg-white px-3.5 py-2 text-base sm:text-sm font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              className="min-h-[48px] w-full min-w-0 rounded-xl border border-emerald-200 bg-white px-3.5 py-2 text-base sm:text-sm font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
 
-            <div className="grid grid-cols-[1fr_auto] items-end gap-2">
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-700" htmlFor="daily-spending-limit">
+            <div className="grid grid-cols-[1fr_auto] items-end gap-2 min-w-0">
+              <div className="min-w-0">
+                <label className="mb-1.5 block text-xs sm:text-sm font-semibold text-slate-700" htmlFor="daily-spending-limit">
                   দৈনিক খরচের সীমা (৳)
                 </label>
                 <input
@@ -284,26 +284,26 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
                       dailySpendingLimitOverride: Math.max(0, Number(event.target.value) || 0),
                     })
                   }
-                  className="min-h-[44px] w-full rounded-xl border border-emerald-200 bg-white px-3.5 py-2 text-base sm:text-sm font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  className="min-h-[48px] w-full min-w-0 rounded-xl border border-emerald-200 bg-white px-3.5 py-2 text-base sm:text-sm font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
               <button
                 type="button"
                 onClick={() => onUpdateSettings({ dailySpendingLimitOverride: null })}
                 disabled={settings.dailySpendingLimitOverride === null}
-                className="min-h-[44px] rounded-xl border border-emerald-300 bg-white px-3 text-xs font-bold text-emerald-800 transition-colors hover:bg-emerald-100 disabled:cursor-default disabled:opacity-50"
+                className="min-h-[48px] rounded-xl border border-emerald-300 bg-white px-4 text-sm font-bold text-emerald-800 transition-colors hover:bg-emerald-100 disabled:cursor-default disabled:opacity-50"
               >
                 Auto
               </button>
             </div>
 
-            <div className="rounded-xl bg-white px-3.5 py-3 text-sm text-emerald-950">
-              <span className="text-xs font-medium text-slate-600">
+            <div className="rounded-xl bg-white px-3.5 py-3 text-sm sm:text-base text-emerald-950">
+              <span className="text-xs sm:text-sm font-medium text-slate-600">
                 {settings.dailySpendingLimitOverride === null ? 'স্বয়ংক্রিয় পরামর্শ' : 'আপনার নির্ধারিত সীমা'}
               </span>
               <strong className="ml-2 font-mono-num">৳ {dailyLimit.toLocaleString('en-IN')}</strong>
               {settings.dailySpendingLimitOverride !== null && (
-                <span className="ml-2 text-xs text-slate-500">
+                <span className="ml-2 text-xs sm:text-sm text-slate-500">
                   অটো হিসাব ৳ {dailyAutoLimit.toLocaleString('en-IN')}
                 </span>
               )}
@@ -319,22 +319,22 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
                   unlockAlarmAudio();
                   onUpdateSettings({ soundEnabled: !settings.soundEnabled });
                 }}
-                className={`min-h-[44px] flex-1 inline-flex items-center justify-center gap-2 rounded-2xl border text-xs font-semibold px-3 py-2 transition-colors ${
+                className={`min-h-[48px] flex-1 inline-flex items-center justify-center gap-2 rounded-2xl border text-sm font-semibold px-3 py-2.5 transition-colors ${
                   settings.soundEnabled
                     ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
                     : 'bg-slate-100 text-slate-600 border-slate-200'
                 }`}
               >
-                {settings.soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+                {settings.soundEnabled ? <Volume2 className="w-4 h-4 shrink-0" /> : <VolumeX className="w-4 h-4 shrink-0" />}
                 {settings.soundEnabled ? 'ফায়ার্ড সাউন্ড চালু' : 'সাউন্ড মিউট'}
               </button>
 
               <button
                 type="button"
                 onClick={handleTestSoundOnly}
-                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-2xl bg-amber-100 text-amber-900 text-xs font-semibold px-3.5 py-2 hover:bg-amber-200 transition-colors whitespace-nowrap"
+                className="min-h-[48px] inline-flex items-center justify-center gap-1.5 rounded-2xl bg-amber-100 text-amber-900 text-sm font-semibold px-4 py-2.5 hover:bg-amber-200 transition-colors whitespace-nowrap"
               >
-                <Volume2 className="w-4 h-4" />
+                <Volume2 className="w-4 h-4 shrink-0" />
                 সাউন্ড টেস্ট
               </button>
             </div>
@@ -345,10 +345,10 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
                 unlockAlarmAudio();
                 onTriggerTestAlarm();
               }}
-              className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-2xl bg-violet-600 text-white text-xs font-semibold px-3 py-2 hover:bg-violet-700 transition-colors whitespace-nowrap"
+              className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-2xl bg-violet-600 text-white text-sm font-bold px-4 py-2.5 hover:bg-violet-700 transition-colors text-center leading-snug"
             >
-              <BellRing className="w-4 h-4" />
-              টেস্ট অ্যালার্ম পপআপ ও রি-অ্যালার্ম দেখুন
+              <BellRing className="w-4 h-4 shrink-0" />
+              <span>টেস্ট অ্যালার্ম পপআপ ও রি-অ্যালার্ম দেখুন</span>
             </button>
           </div>
 
@@ -356,7 +356,7 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
             <button
               type="button"
               onClick={handleEnableBrowserNotifs}
-              className="w-full min-h-[44px] rounded-2xl bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 hover:bg-slate-800 transition-colors"
+              className="w-full min-h-[48px] rounded-2xl bg-slate-900 text-white text-sm font-bold px-4 py-2.5 hover:bg-slate-800 transition-colors"
             >
               ব্রাউজার নোটিফিকেশন পারমিশন চালু করুন
             </button>
@@ -364,11 +364,11 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
         </section>
 
         {/* Alarm Scheduler & List */}
-        <section className="lg:col-span-7 rounded-3xl bg-white border border-slate-200 p-4 sm:p-6 space-y-4 sm:space-y-5">
+        <section className="lg:col-span-7 min-w-0 rounded-3xl bg-white border border-slate-200 p-4 sm:p-6 space-y-4 sm:space-y-5">
           <div className="flex items-center justify-between gap-3">
-            <div>
-              <h3 className="text-lg font-bold text-slate-900">নোটিফিকেশন অ্যালার্ম ও রি-অ্যালার্ম</h3>
-              <p className="text-xs text-slate-500 mt-0.5">
+            <div className="min-w-0">
+              <h3 className="text-lg sm:text-xl font-bold text-slate-900">নোটিফিকেশন অ্যালার্ম ও রি-অ্যালার্ম</h3>
+              <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
                 সময় হলে ফায়ার্ড অ্যালার্ট সাউন্ড বাজবে এবং পপআপ থেকে রি-অ্যালার্ম আপডেট করা যাবে
               </p>
             </div>
@@ -378,7 +378,7 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
           </div>
 
           {/* Add Alarm Form */}
-          <form onSubmit={handleCreateAlarm} className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 sm:p-4 space-y-3">
+          <form onSubmit={handleCreateAlarm} className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 sm:p-4 space-y-3 min-w-0">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <input
                 type="text"
@@ -386,14 +386,14 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 placeholder="অ্যালার্মের শিরোনাম (যেমন: ঘর ভাড়া দেওয়া)"
-                className="min-h-[44px] rounded-xl bg-white border border-slate-200 px-3.5 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                className="w-full min-w-0 min-h-[48px] rounded-xl bg-white border border-slate-200 px-3.5 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500"
               />
               <input
                 type="datetime-local"
                 required
                 value={datetime}
                 onChange={(e) => setDatetime(e.target.value)}
-                className="min-h-[44px] rounded-xl bg-white border border-slate-200 px-3.5 py-2 text-base sm:text-sm font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                className="w-full min-w-0 min-h-[48px] rounded-xl bg-white border border-slate-200 px-3.5 py-2 text-base sm:text-sm font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500"
               />
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
@@ -402,12 +402,12 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 placeholder="বিস্তারিত নোট (ঐচ্ছিক)"
-                className="sm:col-span-6 min-h-[44px] rounded-xl bg-white border border-slate-200 px-3.5 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                className="sm:col-span-6 w-full min-w-0 min-h-[48px] rounded-xl bg-white border border-slate-200 px-3.5 py-2 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500"
               />
               <select
                 value={category}
                 onChange={(e) => setCategory(e.target.value as AlarmReminder['category'])}
-                className="sm:col-span-3 min-h-[44px] rounded-xl bg-white border border-slate-200 px-3 py-2 text-base sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                className="sm:col-span-3 w-full min-w-0 min-h-[48px] rounded-xl bg-white border border-slate-200 px-3 py-2 text-base sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500"
               >
                 <option value="custom">সাধারণ</option>
                 <option value="creditor">পাওনাদার</option>
@@ -416,7 +416,7 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
               </select>
               <button
                 type="submit"
-                className="sm:col-span-3 min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-violet-600 text-white text-sm font-semibold px-4 py-2 hover:bg-violet-700 transition-colors whitespace-nowrap"
+                className="sm:col-span-3 min-h-[48px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-violet-600 text-white text-sm font-bold px-4 py-2 hover:bg-violet-700 transition-colors whitespace-nowrap"
               >
                 <Plus className="w-4 h-4" />
                 সেট করুন
@@ -425,11 +425,11 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
           </form>
 
           {/* Alarm List */}
-          <div className="space-y-2.5">
+          <div className="space-y-3">
             {sortedAlarms.length === 0 ? (
               <div className="rounded-2xl bg-slate-50 border border-slate-200/70 p-6 text-center">
                 <Bell className="w-6 h-6 text-slate-400 mx-auto mb-1.5" />
-                <p className="text-sm font-medium text-slate-600">
+                <p className="text-sm sm:text-base font-medium text-slate-600">
                   কোনো অ্যালার্ম সেট করা নেই। উপরের ফর্ম থেকে নতুন অ্যালার্ম যোগ করুন।
                 </p>
               </div>
@@ -456,7 +456,7 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
                 return (
                   <div
                     key={alarm.id}
-                    className={`rounded-2xl border p-4 transition-colors ${
+                    className={`min-w-0 rounded-2xl border p-4 transition-colors ${
                       alarm.isCompleted
                         ? 'bg-slate-50 border-slate-200 opacity-80'
                         : 'bg-white border-slate-200 hover:border-violet-300'
@@ -480,27 +480,27 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
                         </button>
                         <div className="min-w-0">
                           <p
-                            className={`text-sm font-bold truncate ${
+                            className={`text-base font-bold truncate ${
                               alarm.isCompleted ? 'line-through text-slate-500' : 'text-slate-900'
                             }`}
                           >
                             {alarm.title}
                           </p>
-                          <p className="text-xs text-slate-500 mt-0.5 truncate">
+                          <p className="text-xs sm:text-sm text-slate-500 mt-0.5 truncate">
                             {catLabel} · {formatDateTimeBn(effectiveDisplayTime)}
                           </p>
                           {isSnoozedActive && (
-                            <p className="text-xs font-semibold text-amber-700 mt-0.5">
+                            <p className="text-xs sm:text-sm font-semibold text-amber-700 mt-0.5">
                               স্নুজ / রি-অ্যালার্ম সক্রিয়
                             </p>
                           )}
                           {!alarm.isCompleted && !isSnoozedActive && alarm.lastTriggeredAt && (
-                            <p className="text-xs font-semibold text-rose-600 mt-0.5">
+                            <p className="text-xs sm:text-sm font-semibold text-rose-600 mt-0.5">
                               ফায়ার্ড হয়েছে — চাইলে রি-অ্যালার্ম আপডেট করুন
                             </p>
                           )}
                           {alarm.description && (
-                            <p className="text-xs text-slate-600 mt-1 line-clamp-2">{alarm.description}</p>
+                            <p className="text-xs sm:text-sm text-slate-600 mt-1 line-clamp-2">{alarm.description}</p>
                           )}
                         </div>
                       </div>
@@ -544,9 +544,9 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
                     {isEditing && (
                       <form
                         onSubmit={handleSaveEditAlarm}
-                        className="mt-3 pt-3 border-t border-slate-200 space-y-2.5"
+                        className="mt-3 pt-3 border-t border-slate-200 space-y-2.5 min-w-0"
                       >
-                        <p className="text-xs font-bold text-violet-800 flex items-center gap-1.5">
+                        <p className="text-xs sm:text-sm font-bold text-violet-800 flex items-center gap-1.5">
                           <RefreshCw className="w-3.5 h-3.5" />
                           রি-অ্যালার্ম ও সময় আপডেট করুন
                         </p>
@@ -557,14 +557,14 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
                             value={editTitle}
                             onChange={(e) => setEditTitle(e.target.value)}
                             placeholder="শিরোনাম"
-                            className="min-h-[44px] rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                            className="w-full min-w-0 min-h-[48px] rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-base sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500"
                           />
                           <input
                             type="datetime-local"
                             required
                             value={editDatetime}
                             onChange={(e) => setEditDatetime(e.target.value)}
-                            className="min-h-[44px] rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-sm font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                            className="w-full min-w-0 min-h-[48px] rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-base sm:text-sm font-mono-num text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500"
                           />
                         </div>
                         <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
@@ -573,14 +573,14 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
                             value={editDescription}
                             onChange={(e) => setEditDescription(e.target.value)}
                             placeholder="নোট"
-                            className="sm:col-span-6 min-h-[44px] rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                            className="sm:col-span-6 w-full min-w-0 min-h-[48px] rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-base sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500"
                           />
                           <select
                             value={editCategory}
                             onChange={(e) =>
                               setEditCategory(e.target.value as AlarmReminder['category'])
                             }
-                            className="sm:col-span-3 min-h-[44px] rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                            className="sm:col-span-3 w-full min-w-0 min-h-[48px] rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-base sm:text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500"
                           >
                             <option value="custom">সাধারণ</option>
                             <option value="creditor">পাওনাদার</option>
@@ -589,13 +589,13 @@ export const AlarmsAndLimitsSection: React.FC<AlarmsAndLimitsSectionProps> = ({
                           </select>
                           <button
                             type="submit"
-                            className="sm:col-span-3 min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-violet-600 text-white text-xs font-semibold px-3 py-2 hover:bg-violet-700 transition-colors whitespace-nowrap"
+                            className="sm:col-span-3 min-h-[48px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-violet-600 text-white text-sm font-bold px-3 py-2 hover:bg-violet-700 transition-colors whitespace-nowrap"
                           >
-                            <RefreshCw className="w-3.5 h-3.5" />
+                            <RefreshCw className="w-4 h-4" />
                             আপডেট সেভ
                           </button>
                         </div>
-                        <label className="flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                        <label className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-700 cursor-pointer">
                           <input
                             type="checkbox"
                             checked={editSoundEnabled}

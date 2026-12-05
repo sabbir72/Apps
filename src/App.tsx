@@ -11,6 +11,7 @@ import {
   Plus,
   RefreshCw,
   ReceiptText,
+  UserCircle2,
   Users,
 } from 'lucide-react';
 import type {
@@ -63,6 +64,7 @@ import {
 } from './components/EntryModals';
 import { AuthScreen, type AuthUser } from './components/AuthScreen';
 import { AccountRecoveryModal } from './components/AccountRecoveryModal';
+import { UserProfileModal } from './components/UserProfileModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PersonLedgerModal } from './components/PersonLedgerModal';
@@ -94,6 +96,7 @@ export default function App() {
   const [googleLoginEnabled, setGoogleLoginEnabled] = useState(false);
   const [emailRecoveryEnabled, setEmailRecoveryEnabled] = useState(false);
   const [isRecoveryModalOpen, setIsRecoveryModalOpen] = useState(false);
+  const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState('');
   const [ledger, setLedger] = useState<LedgerState>(() => createEmptyLedger(workspaceId));
@@ -1212,24 +1215,30 @@ export default function App() {
     );
   }
 
+  const activeNavMeta = navItems.find((item) => item.id === activeTab) || navItems[0];
+
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 pb-24 md:pb-10">
-      {/* Desktop Top Bar (3-zone contract) + Spacious Mobile Header (56px) */}
+    <div className="min-h-screen bg-slate-50 text-slate-900 pb-28 md:pb-10 overflow-x-clip">
+      {/* Desktop Top Bar (3-zone contract) + App-Style Mobile Header (56px) */}
       <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200 pt-safe">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-3 md:gap-8">
-          {/* Zone 1: Brand Wordmark + Subtle Mobile Sync Feedback */}
-          <div className="flex items-center gap-2 shrink-0">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-14 md:h-16 flex items-center justify-between gap-2 md:gap-8">
+          {/* Zone 1: Brand Wordmark + Active Mobile Screen Title */}
+          <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setActiveTab('overview')}
-              className="min-h-[44px] inline-flex items-center text-lg md:text-xl font-bold tracking-tight text-slate-900 whitespace-nowrap"
+              className="min-h-[44px] inline-flex items-center text-lg md:text-xl font-extrabold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
             >
               TakaLog
             </button>
+            <span aria-hidden="true" className="text-slate-300 md:hidden">·</span>
+            <span className="md:hidden text-sm font-bold text-emerald-700 truncate">
+              {activeNavMeta.mobileLabel}
+            </span>
             {(isManualSyncing || isSaving) && (
               <RefreshCw
                 aria-hidden="true"
-                className="w-3.5 h-3.5 text-emerald-600 animate-spin md:hidden"
+                className="w-3.5 h-3.5 text-emerald-600 animate-spin md:hidden shrink-0"
               />
             )}
           </div>
@@ -1295,6 +1304,17 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => setIsProfileModalOpen(true)}
+              aria-label="ইউজার প্রোফাইল"
+              title="ইউজার প্রোফাইল"
+              className="hidden md:inline-flex min-h-[44px] items-center gap-1.5 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 px-3 py-2 text-sm font-semibold hover:bg-emerald-100 transition-colors shrink-0"
+            >
+              <UserCircle2 className="h-5 w-5 shrink-0" />
+              <span className="max-w-[120px] truncate">{authUser.name || 'প্রোফাইল'}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setIsRecoveryModalOpen(true)}
               aria-label="পাসওয়ার্ড রিকভারি কোড"
               title="পাসওয়ার্ড রিকভারি কোড"
@@ -1336,7 +1356,7 @@ export default function App() {
       </header>
 
       {/* Main Content Container */}
-      <main className="max-w-7xl mx-auto px-3.5 sm:px-6 py-4 sm:py-7">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-4 sm:py-7 min-w-0">
         {syncError && (
           <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
             {syncError}
@@ -1424,12 +1444,12 @@ export default function App() {
         )}
       </main>
 
-      {/* Mobile Bottom Navigation Bar (Thumb Zone with Center Quick-Add, 62px) */}
+      {/* Mobile Bottom Navigation Bar (Thumb Zone with Center Quick-Add, 64px) */}
       <nav
         aria-label="মোবাইল নেভিগেশন"
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe shadow-[0_-4px_20px_rgba(15,23,42,0.06)]"
       >
-        <div className="grid grid-cols-5 h-[62px] items-center px-1">
+        <div className="grid grid-cols-5 h-16 items-center px-1">
           {navItems.slice(0, 2).map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -1443,13 +1463,15 @@ export default function App() {
                 }`}
               >
                 <span
-                  className={`px-3 py-1 rounded-xl transition-colors ${
+                  className={`px-3.5 py-1 rounded-xl transition-colors ${
                     isActive ? 'bg-emerald-50 text-emerald-700' : ''
                   }`}
                 >
                   <Icon className="w-5 h-5" />
                 </span>
-                <span className="text-[10px] leading-tight whitespace-nowrap">{item.mobileLabel}</span>
+                <span className="text-[11px] font-semibold leading-tight whitespace-nowrap">
+                  {item.mobileLabel}
+                </span>
               </button>
             );
           })}
@@ -1460,7 +1482,7 @@ export default function App() {
               type="button"
               onClick={() => setIsQuickAddOpen(true)}
               aria-label="দ্রুত নতুন হিসাব যোগ করুন"
-              className="w-12 h-11 rounded-2xl bg-emerald-600 text-white shadow-md shadow-emerald-600/25 flex items-center justify-center hover:bg-emerald-700 active:scale-95 transition-all"
+              className="w-13 h-11 rounded-2xl bg-emerald-600 text-white shadow-md shadow-emerald-600/25 flex items-center justify-center hover:bg-emerald-700 active:scale-95 transition-all"
             >
               <Plus className="w-6 h-6" />
             </button>
@@ -1479,13 +1501,15 @@ export default function App() {
                 }`}
               >
                 <span
-                  className={`px-3 py-1 rounded-xl transition-colors ${
+                  className={`px-3.5 py-1 rounded-xl transition-colors ${
                     isActive ? 'bg-emerald-50 text-emerald-700' : ''
                   }`}
                 >
                   <Icon className="w-5 h-5" />
                 </span>
-                <span className="text-[10px] leading-tight whitespace-nowrap">{item.mobileLabel}</span>
+                <span className="text-[11px] font-semibold leading-tight whitespace-nowrap">
+                  {item.mobileLabel}
+                </span>
               </button>
             );
           })}
@@ -1503,11 +1527,14 @@ export default function App() {
 
       <MobileMenuSheet
         isOpen={isMobileMenuOpen}
+        userName={authUser.name}
         email={authUser.email}
+        userPhone={authUser.phone}
         isSyncing={isManualSyncing || isSaving}
         isLoggingOut={isLoggingOut}
         onClose={() => setIsMobileMenuOpen(false)}
         onManualSync={handleManualSync}
+        onOpenProfile={() => setIsProfileModalOpen(true)}
         onOpenCalculator={() => setIsCalculatorOpen(true)}
         onOpenRecovery={() => setIsRecoveryModalOpen(true)}
         onLogout={handleLogout}
@@ -1590,6 +1617,14 @@ export default function App() {
         notifications={notifications}
         onClose={() => setIsNotifDrawerOpen(false)}
         onNavigateTab={setActiveTab}
+      />
+
+      <UserProfileModal
+        isOpen={isProfileModalOpen}
+        user={authUser}
+        onClose={() => setIsProfileModalOpen(false)}
+        onUserUpdated={(updatedUser) => setAuthUser(updatedUser)}
+        onOpenRecovery={() => setIsRecoveryModalOpen(true)}
       />
 
       <AccountRecoveryModal

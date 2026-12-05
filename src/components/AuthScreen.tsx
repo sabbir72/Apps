@@ -10,7 +10,9 @@ import {
   LoaderCircle,
   LockKeyhole,
   Mail,
+  Phone,
   ShieldCheck,
+  User,
   WalletCards,
 } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -18,6 +20,8 @@ import { PWAInstallButton } from './PWAInstallButton';
 export interface AuthUser {
   id: string;
   email: string;
+  name?: string;
+  phone?: string;
 }
 
 interface AuthScreenProps {
@@ -56,6 +60,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [otpSent, setOtpSent] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
 
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [otp, setOtp] = useState('');
@@ -133,6 +139,17 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     event.preventDefault();
     clearFeedback();
 
+    if (mode === 'register') {
+      if (name.trim().length < 2) {
+        setError('আপনার পূর্ণ নাম লিখুন (কমপক্ষে ২ অক্ষর)।');
+        return;
+      }
+      if (phone.replace(/\D/g, '').length < 6) {
+        setError('সঠিক মোবাইল নম্বর লিখুন (যেমন: 017XXXXXXXX)।');
+        return;
+      }
+    }
+
     if (mode !== 'reset' && !email.trim().toLowerCase().endsWith('@gmail.com')) {
       setError('শুধু @gmail.com address দিয়ে account খুলুন বা লগইন করুন।');
       return;
@@ -146,7 +163,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     setIsSubmitting(true);
     try {
       let action: string = mode;
-      let payload: Record<string, unknown> = { email, password };
+      let payload: Record<string, unknown> =
+        mode === 'register'
+          ? { name: name.trim(), phone: phone.trim(), email, password }
+          : { email, password };
 
       if (mode === 'reset') {
         action = 'reset-password';
@@ -365,6 +385,52 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </div>
           )}
 
+          {isRegistering && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <div>
+                <label htmlFor="auth-name" className="mb-1.5 block text-sm font-semibold text-slate-700">
+                  আপনার নাম
+                </label>
+                <div className="relative">
+                  <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    id="auth-name"
+                    type="text"
+                    autoComplete="name"
+                    required
+                    minLength={2}
+                    maxLength={80}
+                    placeholder="যেমন: সাব্বির আহমেদ"
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    className="min-h-12 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-3.5 text-base text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-100"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label htmlFor="auth-phone" className="mb-1.5 block text-sm font-semibold text-slate-700">
+                  মোবাইল নম্বর
+                </label>
+                <div className="relative">
+                  <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    id="auth-phone"
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
+                    required
+                    maxLength={20}
+                    placeholder="যেমন: 017XXXXXXXX"
+                    value={phone}
+                    onChange={(event) => setPhone(event.target.value)}
+                    className="min-h-12 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-3.5 text-base font-mono-num text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-100"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
           {!isResetting && (
             <div>
               <label htmlFor="auth-email" className="mb-1.5 block text-sm font-semibold text-slate-700">
@@ -444,7 +510,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 placeholder="TL-XXXX-XXXX-XXXX-XXXX"
                 value={backupCode}
                 onChange={(event) => setBackupCode(event.target.value.toUpperCase())}
-                className="min-h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 font-mono-num text-sm font-bold tracking-wider text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-100"
+                className="min-h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 font-mono-num text-base sm:text-sm font-bold tracking-wider text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-100"
               />
               <p className="mt-1.5 text-xs text-slate-500">
                 অ্যাকাউন্ট খোলার সময় বা প্রোফাইল থেকে পাওয়া কোডটি লিখুন।
