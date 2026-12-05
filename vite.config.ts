@@ -21,6 +21,7 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
+          lang: 'bn',
           name: 'TakaLog — আয়-ব্যয় ও দেনা-পাওনা খাতা',
           short_name: 'TakaLog',
           description: 'আয়-ব্যয়, ক্যালকুলেটর, পাওনাদার-দেনাদার, অ্যালার্ম ও ব্যয়-ব্লকার মোবাইল অ্যাপ।',
