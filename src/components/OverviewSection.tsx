@@ -8,7 +8,9 @@ import {
   CalendarClock,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
+  ListChecks,
   PiggyBank,
   Plus,
   ShieldAlert,
@@ -27,7 +29,6 @@ import {
   type TimePeriod,
 } from '../utils/periodFilter';
 import { TimeframeBar } from './TimeframeBar';
-import { BudgetPlanSection } from './BudgetPlanSection';
 
 interface OverviewSectionProps {
   transactions: Transaction[];
@@ -42,10 +43,6 @@ interface OverviewSectionProps {
   onOpenCalculator: () => void;
   onNavigateTab: (tab: 'overview' | 'budget' | 'transactions' | 'parties' | 'alarms') => void;
   onTriggerTestAlarm: () => void;
-  onUpdateBudgetPlan: (items: BudgetPlanItem[]) => void;
-  onRecordBudgetExpense: (item: BudgetPlanItem) => void;
-  onRequestDeleteBudgetItem: (item: BudgetPlanItem) => void;
-  onRequestResetBudgetPlan: () => void;
 }
 
 export const OverviewSection: React.FC<OverviewSectionProps> = ({
@@ -61,10 +58,6 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
   onOpenCalculator,
   onNavigateTab,
   onTriggerTestAlarm,
-  onUpdateBudgetPlan,
-  onRecordBudgetExpense,
-  onRequestDeleteBudgetItem,
-  onRequestResetBudgetPlan,
 }) => {
   const [isSummaryExpanded, setIsSummaryExpanded] = useState(false);
   const [isCategoryExpanded, setIsCategoryExpanded] = useState(false);
@@ -450,18 +443,34 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
         </div>
       )}
 
-      {/* Expense Breakdown & Monthly Budget Allocation Section */}
-      <BudgetPlanSection
-        items={budgetPlan}
-        transactions={transactions}
-        anchorDate={anchorDate}
-        onUpdateItems={onUpdateBudgetPlan}
-        onRecordExpense={onRecordBudgetExpense}
-        onRequestDeleteItem={onRequestDeleteBudgetItem}
-        onRequestResetDefaults={onRequestResetBudgetPlan}
-        onOpenDedicatedTab={() => onNavigateTab('budget')}
-        defaultViewMode="table"
-      />
+      {/* Compact Shortcut Card to the Separate Expenses Breakdown Tab */}
+      <button
+        type="button"
+        onClick={() => onNavigateTab('budget')}
+        className="w-full min-h-[72px] rounded-3xl bg-white border border-slate-200 p-4 sm:px-6 flex items-center justify-between gap-3 text-left hover:border-emerald-300 hover:bg-emerald-50/40 active:scale-[0.99] transition-all"
+      >
+        <div className="flex items-center gap-3.5 min-w-0">
+          <span className="w-11 h-11 rounded-2xl bg-teal-700 text-white flex items-center justify-center shrink-0">
+            <ListChecks className="w-5 h-5" />
+          </span>
+          <div className="min-w-0">
+            <h3 className="text-base sm:text-lg font-bold text-slate-900 truncate">
+              খরচের বিবরণ ও মাসিক বাজেট
+            </h3>
+            <p className="text-xs sm:text-sm text-slate-600 mt-0.5 tabular-nums truncate">
+              মোট {budgetPlan.length}টি খাত · পরিকল্পিত বাজেট{' '}
+              <span className="font-mono-num font-bold text-slate-900">
+                {formatCurrency(budgetPlan.reduce((sum, item) => sum + item.amount, 0))}
+              </span>
+            </p>
+          </div>
+        </div>
+        <span className="inline-flex items-center gap-1 rounded-xl bg-teal-50 border border-teal-200 px-3 py-2 text-xs sm:text-sm font-bold text-teal-800 whitespace-nowrap shrink-0">
+          <span className="hidden sm:inline">ট্যাবে দেখুন</span>
+          <span className="sm:hidden">খুলুন</span>
+          <ChevronRight className="w-4 h-4" />
+        </span>
+      </button>
 
       {/* Collapsible Dashboard Total Summary Matrix: Day / Week / Month / Year / All-Time */}
       <section className="rounded-3xl bg-white border border-slate-200 p-4 sm:p-6">

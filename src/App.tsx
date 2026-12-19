@@ -1471,44 +1471,6 @@ export default function App() {
                 onOpenCalculator={() => setIsCalculatorOpen(true)}
                 onNavigateTab={setActiveTab}
                 onTriggerTestAlarm={() => handleTriggerTestAlarm()}
-                onUpdateBudgetPlan={(nextItems: BudgetPlanItem[]) =>
-                  setLedger((prev) => ({
-                    ...prev,
-                    budgetPlan: nextItems,
-                  }))
-                }
-                onRecordBudgetExpense={(item: BudgetPlanItem) =>
-                  setTxModalState({
-                    isOpen: true,
-                    type: 'expense',
-                    title: item.title,
-                    category: item.title,
-                  })
-                }
-                onRequestDeleteBudgetItem={(item: BudgetPlanItem) =>
-                  setDeleteConfirmation({
-                    title: 'খরচের খাত মুছবেন?',
-                    description: `“${item.title}” খাতটি মাসিক বাজেট তালিকা থেকে মুছে ফেলা হবে।`,
-                    onConfirm: () =>
-                      setLedger((prev) => ({
-                        ...prev,
-                        budgetPlan: (prev.budgetPlan ?? cloneDefaultBudgetPlan()).filter(
-                          (entry) => entry.id !== item.id
-                        ),
-                      })),
-                  })
-                }
-                onRequestResetBudgetPlan={() =>
-                  setDeleteConfirmation({
-                    title: 'ডিফল্ট তালিকায় ফিরবেন?',
-                    description: 'বর্তমান বাজেট তালিকা বদলে মূল ১০টি খাতের (৳ 45,000) ডিফল্ট তালিকা ফিরিয়ে আনা হবে।',
-                    onConfirm: () =>
-                      setLedger((prev) => ({
-                        ...prev,
-                        budgetPlan: cloneDefaultBudgetPlan(),
-                      })),
-                  })
-                }
               />
             )}
 
