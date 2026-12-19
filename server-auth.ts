@@ -83,6 +83,7 @@ interface AuthRequestBody {
   username?: unknown;
   phone?: unknown;
   email?: unknown;
+  identifier?: unknown;
   password?: unknown;
   token?: unknown;
   otp?: unknown;
@@ -111,6 +112,8 @@ const GOOGLE_STATE_COOKIE = 'takalog_google_state';
 const GOOGLE_NONCE_COOKIE = 'takalog_google_nonce';
 let cachedGoogleKeys: GoogleJwk[] = [];
 let googleKeysExpireAt = 0;
+let defaultUserInitSignature: string | null = null;
+let defaultUserInitPromise: Promise<void> | null = null;
 
 function derivePassword(password: string, salt: Buffer): Promise<Buffer> {
   return new Promise((resolve, reject) => {
@@ -1167,23 +1170,228 @@ async function handleProfile(
   });
 }
 
+interface DefaultUserEnvConfig {
+  email: string;
+  password: string;
+  username?: string;
+  name?: string;
+  phone?: string;
+}
+
+function getDefaultUserEnvConfig(): DefaultUserEnvConfig | null {
+  const email = normalizeEmail(process.env.DEFAULT_USER_EMAIL);
+  const password = process.env.DEFAULT_USER_PASSWORD;
+  if (!email || typeof password !== 'string' || password.length < 12 || password.length > 128) {
+    return null;
+  }
+  const usernameResult = normalizeUsername(process.env.DEFAULT_USER_USERNAME);
+  const username = usernameResult && usernameResult !== 'empty' ? usernameResult : undefined;
+  const name = normalizeUserName(process.env.DEFAULT_USER_NAME) || undefined;
+  const phone = normalizeUserPhone(process.env.DEFAULT_USER_PHONE) || undefined;
+  return { email, password, username, name, phone };
+}
+
+async function ensureDefaultUser(db: Db): Promise<boolean> {
+  const config = getDefaultUserEnvConfig();
+  if (!config) return false;
+
+  const signature = hashToken(`${config.email}:${config.password}`);
+  if (defaultUserInitSignature !== signature || !defaultUserInitPromise) {
+    defaultUserInitSignature = signature;
+    defaultUserInitPromise = (async () => {
+      const { users } = getAuthCollections(db);
+      const existing = await users.findOne(
+        { _id: config.email },
+        { projection: { _id: 1, passwordHash: 1 } }
+      );
+      if (existing) {
+        if (!existing.passwordHash) {
+          const passwordHash = await createPasswordHash(config.password);
+          await users.updateOne(
+            { _id: config.email, passwordHash: '' },
+            { $set: { passwordHash, updatedAt: new Date().toISOString() } }
+          );
+        }
+        return;
+      }
+
+      let safeUsername = config.username;
+      if (safeUsername) {
+        const usernameTaken = await users.findOne(
+          { username: safeUsername },
+          { projection: { _id: 1 } }
+        );
+        if (usernameTaken) safeUsername = undefined;
+      }
+
+      const [passwordHash, recovery] = await Promise.all([
+        createPasswordHash(config.password),
+        Promise.resolve(generateBackupRecoveryCode()),
+      ]);
+      const recoveryCodeHash = await createPasswordHash(recovery.normalized);
+
+      try {
+        await users.insertOne({
+          _id: config.email,
+          id: randomUUID(),
+          email: config.email,
+          ...(config.name ? { name: config.name } : {}),
+          ...(safeUsername ? { username: safeUsername } : {}),
+          ...(config.phone ? { phone: config.phone } : {}),
+          passwordHash,
+          recoveryCodeHash,
+          createdAt: new Date().toISOString(),
+        });
+      } catch (error) {
+        if (!(typeof error === 'object' && error !== null && 'code' in error && error.code === 11000)) {
+          throw error;
+        }
+      }
+    })().catch(() => {
+      defaultUserInitPromise = null;
+      defaultUserInitSignature = null;
+    });
+  }
+
+  await defaultUserInitPromise;
+  return true;
+}
+
+async function handleBootstrapDefaultUser(
+  db: Db,
+  request: AuthRequest,
+  response: AuthResponse
+): Promise<void> {
+  if (getDefaultUserEnvConfig()) {
+    response.status(409).json({
+      error: 'সার্ভারে আগেই ডিফল্ট অ্যাকাউন্ট সেট করা আছে। সরাসরি লগইন করুন।',
+    });
+    return;
+  }
+
+  const { users } = getAuthCollections(db);
+  const existingCount = await users.countDocuments({}, { limit: 1 });
+  if (existingCount > 0) {
+    response.status(409).json({
+      error: 'ডিফল্ট অ্যাকাউন্ট আগেই তৈরি করা হয়েছে। লগইন করুন বা নতুন অ্যাকাউন্ট খুলুন।',
+    });
+    return;
+  }
+
+  const body = await parseRequestBody(request);
+  const name = normalizeUserName(body?.name);
+  const usernameResult = normalizeUsername(body?.username);
+  const rawPhone = body?.phone;
+  const hasPhoneInput = typeof rawPhone === 'string' && rawPhone.trim().length > 0;
+  const phone = hasPhoneInput ? normalizeUserPhone(rawPhone) : null;
+  const email = normalizeEmail(body?.email);
+  const password = body?.password;
+
+  if (!name) {
+    response.status(400).json({ error: 'আপনার নাম লিখুন (কমপক্ষে ২ অক্ষর)।' });
+    return;
+  }
+  if (usernameResult === null || usernameResult === 'empty') {
+    response.status(400).json({
+      error: 'সঠিক ইউজার আইডি দিন (৩-৩০ অক্ষর, শুধু ইংরেজি ছোট অক্ষর, সংখ্যা, ., _ বা -)।',
+    });
+    return;
+  }
+  if (hasPhoneInput && !phone) {
+    response.status(400).json({ error: 'সঠিক মোবাইল নম্বর দিন (যেমন: 017XXXXXXXX)।' });
+    return;
+  }
+  if (!email || typeof password !== 'string' || password.length < 12 || password.length > 128) {
+    response.status(400).json({
+      error: 'শুধু সঠিক @gmail.com address এবং ১২ থেকে ১২৮ অক্ষরের password ব্যবহার করুন।',
+    });
+    return;
+  }
+
+  const passwordHash = await createPasswordHash(password);
+  const recovery = generateBackupRecoveryCode();
+  const recoveryCodeHash = await createPasswordHash(recovery.normalized);
+  const user: AuthenticatedUser = {
+    id: randomUUID(),
+    email,
+    name,
+    username: usernameResult,
+    ...(phone ? { phone } : {}),
+  };
+
+  try {
+    // Re-check right before insert to minimize concurrent bootstrap races
+    const countNow = await users.countDocuments({}, { limit: 1 });
+    if (countNow > 0) {
+      response.status(409).json({
+        error: 'ডিফল্ট অ্যাকাউন্ট আগেই তৈরি করা হয়েছে। লগইন করুন।',
+      });
+      return;
+    }
+    await users.insertOne({
+      _id: email,
+      ...user,
+      passwordHash,
+      recoveryCodeHash,
+      createdAt: new Date().toISOString(),
+    });
+  } catch (error) {
+    if (typeof error === 'object' && error !== null && 'code' in error && error.code === 11000) {
+      response.status(409).json({ error: 'এই অ্যাকাউন্ট আগেই তৈরি হয়েছে। লগইন করুন।' });
+      return;
+    }
+    throw error;
+  }
+
+  await createSession(db, user, response);
+  response.status(201).json({
+    user,
+    recoveryCode: recovery.formatted,
+    message: 'ডিফল্ট ইউজার আইডি ও পাসওয়ার্ড সফলভাবে তৈরি হয়েছে!',
+  });
+}
+
 async function handleLogin(
   db: Db,
   request: AuthRequest,
   response: AuthResponse
 ): Promise<void> {
   const body = await parseRequestBody(request);
-  const email = normalizeEmail(body?.email);
+  const rawIdentifier =
+    typeof body?.identifier === 'string'
+      ? body.identifier
+      : typeof body?.email === 'string'
+      ? body.email
+      : '';
+  const trimmedIdentifier = rawIdentifier.trim();
   const password = body?.password;
-  if (!email || typeof password !== 'string' || password.length > 128) {
-    response.status(400).json({ error: 'সঠিক Gmail address ও password দিন।' });
+
+  if (!trimmedIdentifier || typeof password !== 'string' || password.length > 128) {
+    response.status(400).json({ error: 'সঠিক ইউজার আইডি বা Gmail address এবং password দিন।' });
     return;
   }
 
   const { users } = getAuthCollections(db);
-  const record = await users.findOne({ _id: email });
+  let record: UserRecord | null = null;
+
+  if (trimmedIdentifier.includes('@') && !trimmedIdentifier.startsWith('@')) {
+    const email = normalizeEmail(trimmedIdentifier);
+    if (!email) {
+      response.status(400).json({ error: 'সঠিক @gmail.com address অথবা ইউজার আইডি দিন।' });
+      return;
+    }
+    record = await users.findOne({ _id: email });
+  } else {
+    const username = normalizeUsername(trimmedIdentifier);
+    if (!username || username === 'empty') {
+      response.status(400).json({ error: 'সঠিক ইউজার আইডি অথবা @gmail.com address দিন।' });
+      return;
+    }
+    record = await users.findOne({ username });
+  }
+
   if (!record || !(await verifyPassword(password, record.passwordHash))) {
-    response.status(401).json({ error: 'ইমেইল বা পাসওয়ার্ড সঠিক নয়।' });
+    response.status(401).json({ error: 'ইউজার আইডি/ইমেইল বা পাসওয়ার্ড সঠিক নয়।' });
     return;
   }
 
@@ -1220,6 +1428,7 @@ export async function handleAuthAction(
   response.setHeader('Cache-Control', 'no-store');
   const allowedActions = [
     'register',
+    'bootstrap',
     'login',
     'session',
     'logout',
@@ -1259,10 +1468,26 @@ export async function handleAuthAction(
   try {
     const db = await getMongoDb();
     if (!db) {
+      if (action === 'session') {
+        response.status(200).json({
+          user: null,
+          googleLoginEnabled: false,
+          emailRecoveryEnabled: false,
+          needsFirstRunSetup: false,
+          dbConfigured: false,
+        });
+        return;
+      }
       response.status(503).json({ error: 'MongoDB সংযোগ সেটআপ করা নেই।' });
       return;
     }
 
+    const defaultUserConfigured = await ensureDefaultUser(db);
+
+    if (action === 'bootstrap') {
+      await handleBootstrapDefaultUser(db, request, response);
+      return;
+    }
     if (action === 'register') {
       await handleRegister(db, request, response);
       return;
@@ -1292,10 +1517,17 @@ export async function handleAuthAction(
       return;
     }
     if (action === 'session') {
+      const { users } = getAuthCollections(db);
+      const [user, userCount] = await Promise.all([
+        getAuthenticatedUser(request),
+        users.countDocuments({}, { limit: 1 }),
+      ]);
       response.status(200).json({
-        user: await getAuthenticatedUser(request),
+        user,
         googleLoginEnabled: Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET),
         emailRecoveryEnabled: isEmailRecoveryConfigured(),
+        needsFirstRunSetup: !defaultUserConfigured && userCount === 0,
+        dbConfigured: true,
       });
       return;
     }

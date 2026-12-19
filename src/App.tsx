@@ -5,6 +5,7 @@ import {
   Calculator,
   Cloud,
   LayoutDashboard,
+  ListChecks,
   Menu,
   Plus,
   RefreshCw,
@@ -16,6 +17,7 @@ import type {
   AlarmReminder,
   AppNotificationItem,
   BlockerPromptState,
+  BudgetPlanItem,
   BudgetSettings,
   LedgerState,
   PartyRecord,
@@ -48,6 +50,7 @@ import {
   unlockAlarmAudio,
 } from './utils/audioAlarm';
 import { OverviewSection } from './components/OverviewSection';
+import { BudgetPlanSection } from './components/BudgetPlanSection';
 import { TransactionsSection } from './components/TransactionsSection';
 import { PartiesSection } from './components/PartiesSection';
 import { AlarmsAndLimitsSection } from './components/AlarmsAndLimitsSection';
@@ -69,9 +72,11 @@ import { PersonLedgerModal } from './components/PersonLedgerModal';
 import { DeleteConfirmationModal } from './components/DeleteConfirmationModal';
 import { MobileMenuSheet, QuickAddSheet } from './components/MobileSheets';
 import { ensurePartyHistory, recalculatePartyFromHistory } from './utils/partyMath';
+import { cloneDefaultBudgetPlan } from './utils/budgetPlan';
+import { createDemoPreviewLedger } from './utils/demoPreview';
 import type { TimePeriod } from './utils/periodFilter';
 
-type ActiveTab = 'overview' | 'transactions' | 'parties' | 'alarms';
+type ActiveTab = 'overview' | 'budget' | 'transactions' | 'parties' | 'alarms';
 
 interface DeleteConfirmationState {
   title: string;
@@ -93,6 +98,9 @@ export default function App() {
   );
   const [googleLoginEnabled, setGoogleLoginEnabled] = useState(false);
   const [emailRecoveryEnabled, setEmailRecoveryEnabled] = useState(false);
+  const [needsFirstRunSetup, setNeedsFirstRunSetup] = useState(false);
+  const [dbConfigured, setDbConfigured] = useState(true);
+  const [isDemoMode, setIsDemoMode] = useState(false);
   const [isRecoveryModalOpen, setIsRecoveryModalOpen] = useState(false);
   const [isProfileModalOpen, setIsProfileModalOpen] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
@@ -119,6 +127,8 @@ export default function App() {
     isOpen: boolean;
     type: TransactionType;
     amount?: number;
+    title?: string;
+    category?: string;
   }>({ isOpen: false, type: 'income' });
 
   const [partyModalState, setPartyModalState] = useState<{
@@ -142,26 +152,48 @@ export default function App() {
     let cancelled = false;
     fetch('/api/auth/session', { cache: 'no-store', credentials: 'same-origin' })
       .then(async (response) => {
-        if (!response.ok) return { user: null, googleLoginEnabled: false, emailRecoveryEnabled: false };
+        if (!response.ok) {
+          return {
+            user: null,
+            googleLoginEnabled: false,
+            emailRecoveryEnabled: false,
+            needsFirstRunSetup: false,
+            dbConfigured: true,
+          };
+        }
         const result = (await response.json()) as {
           user?: AuthUser | null;
           googleLoginEnabled?: boolean;
           emailRecoveryEnabled?: boolean;
+          needsFirstRunSetup?: boolean;
+          dbConfigured?: boolean;
         };
         return {
           user: result.user || null,
           googleLoginEnabled: result.googleLoginEnabled === true,
           emailRecoveryEnabled: result.emailRecoveryEnabled === true,
+          needsFirstRunSetup: result.needsFirstRunSetup === true,
+          dbConfigured: result.dbConfigured !== false,
         };
       })
-      .then(({ user, googleLoginEnabled: isGoogleEnabled, emailRecoveryEnabled: isEmailRecEnabled }) => {
-        if (cancelled) return;
-        setGoogleLoginEnabled(isGoogleEnabled);
-        setEmailRecoveryEnabled(isEmailRecEnabled);
-        if (!user || resetToken) return;
-        setAuthUser(user);
-        setWorkspaceId(user.id);
-      })
+      .then(
+        ({
+          user,
+          googleLoginEnabled: isGoogleEnabled,
+          emailRecoveryEnabled: isEmailRecEnabled,
+          needsFirstRunSetup: isFirstRun,
+          dbConfigured: isDbReady,
+        }) => {
+          if (cancelled) return;
+          setGoogleLoginEnabled(isGoogleEnabled);
+          setEmailRecoveryEnabled(isEmailRecEnabled);
+          setNeedsFirstRunSetup(isFirstRun);
+          setDbConfigured(isDbReady);
+          if (!user || resetToken) return;
+          setAuthUser(user);
+          setWorkspaceId(user.id);
+        }
+      )
       .catch(() => undefined)
       .finally(() => {
         if (!cancelled) setIsAuthLoading(false);
@@ -173,6 +205,13 @@ export default function App() {
 
   // Load each account's ledger only after its session has been restored.
   useEffect(() => {
+    if (isDemoMode) {
+      hasLoadedRef.current = true;
+      setLoadError('');
+      setSyncError('');
+      setIsLoading(false);
+      return;
+    }
     if (!authUser || !workspaceId || workspaceId !== authUser.id) {
       hasLoadedRef.current = false;
       setIsLoading(false);
@@ -199,11 +238,11 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [authUser, loadAttempt, workspaceId]);
+  }, [authUser, isDemoMode, loadAttempt, workspaceId]);
 
   // Persist changes online whenever ledger changes after initial load
   useEffect(() => {
-    if (!authUser || !hasLoadedRef.current) return;
+    if (isDemoMode || !authUser || !hasLoadedRef.current) return;
     if (skipNextSaveRef.current) {
       skipNextSaveRef.current = false;
       return;
@@ -240,7 +279,7 @@ export default function App() {
 
   // Live pull from DB so entries from mobile PWA or another browser reflect with accurate calculations
   const syncLatestFromDb = useCallback(async () => {
-    if (!authUser || !hasLoadedRef.current || hasQueuedSaveRef.current || isRequestInFlightRef.current) {
+    if (isDemoMode || !authUser || !hasLoadedRef.current || hasQueuedSaveRef.current || isRequestInFlightRef.current) {
       return;
     }
     const remote = await fetchLatestLedgerFromServer(workspaceId);
@@ -260,15 +299,34 @@ export default function App() {
         lastSyncedUpdatedAtRef.current = saved.updatedAt;
       }
     }
-  }, [authUser, workspaceId]);
+  }, [authUser, isDemoMode, workspaceId]);
 
   const handleAuthenticated = (user: AuthUser) => {
     setLogoutError('');
+    setIsDemoMode(false);
     setWorkspaceId(user.id);
     setAuthUser(user);
   };
 
+  const handleEnterDemoPreview = () => {
+    setLogoutError('');
+    setSyncError('');
+    setLoadError('');
+    setIsDemoMode(true);
+    setWorkspaceId('demo-preview');
+    setAuthUser({
+      id: 'demo-preview',
+      email: 'sabbir.altersense@gmail.com',
+      name: 'ডেমো প্রিভিউ',
+      username: 'sabbir72',
+    });
+    setLedger(createDemoPreviewLedger('demo-preview'));
+    hasLoadedRef.current = true;
+    setIsLoading(false);
+  };
+
   const handleManualSync = async () => {
+    if (isDemoMode) return;
     setIsManualSyncing(true);
     try {
       await syncLatestFromDb();
@@ -279,6 +337,14 @@ export default function App() {
 
   const handleLogout = async () => {
     if (!authUser) return;
+    if (isDemoMode) {
+      hasLoadedRef.current = false;
+      setIsDemoMode(false);
+      setAuthUser(null);
+      setWorkspaceId('');
+      setLedger(createEmptyLedger(''));
+      return;
+    }
     setIsLoggingOut(true);
     setLogoutError('');
     try {
@@ -1176,10 +1242,13 @@ export default function App() {
     icon: React.ComponentType<{ className?: string }>;
   }[] = [
     { id: 'overview', label: 'মূল পাতা', mobileLabel: 'মূল পাতা', icon: LayoutDashboard },
+    { id: 'budget', label: 'খরচের বিবরণ', mobileLabel: 'খরচের বিবরণ', icon: ListChecks },
     { id: 'transactions', label: 'আয়-ব্যয়', mobileLabel: 'আয়-ব্যয়', icon: ReceiptText },
     { id: 'parties', label: 'দেনা-পাওনা', mobileLabel: 'দেনা-পাওনা', icon: Users },
     { id: 'alarms', label: 'অ্যালার্ম ও সীমা', mobileLabel: 'অ্যালার্ম', icon: AlarmClock },
   ];
+
+  const mobileBottomNavItems = navItems.filter((item) => item.id !== 'budget');
 
   const urgentCount = notifications.filter((n) => n.level === 'danger' || n.level === 'warning').length;
 
@@ -1198,6 +1267,9 @@ export default function App() {
           onAuthenticated={handleAuthenticated}
           googleLoginEnabled={googleLoginEnabled}
           emailRecoveryEnabled={emailRecoveryEnabled}
+          needsFirstRunSetup={needsFirstRunSetup}
+          dbConfigured={dbConfigured}
+          onEnterDemoPreview={handleEnterDemoPreview}
           onGoogleSignIn={() => window.location.assign('/api/auth/google-start')}
           googleError={googleAuthError}
           resetToken={resetToken}
@@ -1346,6 +1418,20 @@ export default function App() {
 
       {/* Main Content Container */}
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-4 sm:py-7 min-w-0">
+        {isDemoMode && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs sm:text-sm text-amber-950">
+            <span>
+              <strong>ডেমো প্রিভিউ মোড</strong> — সব ফিচার ঘুরে দেখুন (MongoDB যুক্ত নেই, পরিবর্তন স্থায়ীভাবে সেভ হবে না)।
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="min-h-[36px] rounded-xl bg-amber-900 px-3 text-xs font-bold text-white hover:bg-amber-800 whitespace-nowrap"
+            >
+              লগইনে ফিরুন
+            </button>
+          </div>
+        )}
         {syncError && (
           <div role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
             {syncError}
@@ -1376,6 +1462,7 @@ export default function App() {
                 transactions={ledger.transactions}
                 parties={ledger.parties}
                 settings={ledger.settings}
+                budgetPlan={ledger.budgetPlan ?? cloneDefaultBudgetPlan()}
                 period={period}
                 anchorDate={anchorDate}
                 onChangePeriod={setPeriod}
@@ -1384,7 +1471,102 @@ export default function App() {
                 onOpenCalculator={() => setIsCalculatorOpen(true)}
                 onNavigateTab={setActiveTab}
                 onTriggerTestAlarm={() => handleTriggerTestAlarm()}
+                onUpdateBudgetPlan={(nextItems: BudgetPlanItem[]) =>
+                  setLedger((prev) => ({
+                    ...prev,
+                    budgetPlan: nextItems,
+                  }))
+                }
+                onRecordBudgetExpense={(item: BudgetPlanItem) =>
+                  setTxModalState({
+                    isOpen: true,
+                    type: 'expense',
+                    title: item.title,
+                    category: item.title,
+                  })
+                }
+                onRequestDeleteBudgetItem={(item: BudgetPlanItem) =>
+                  setDeleteConfirmation({
+                    title: 'খরচের খাত মুছবেন?',
+                    description: `“${item.title}” খাতটি মাসিক বাজেট তালিকা থেকে মুছে ফেলা হবে।`,
+                    onConfirm: () =>
+                      setLedger((prev) => ({
+                        ...prev,
+                        budgetPlan: (prev.budgetPlan ?? cloneDefaultBudgetPlan()).filter(
+                          (entry) => entry.id !== item.id
+                        ),
+                      })),
+                  })
+                }
+                onRequestResetBudgetPlan={() =>
+                  setDeleteConfirmation({
+                    title: 'ডিফল্ট তালিকায় ফিরবেন?',
+                    description: 'বর্তমান বাজেট তালিকা বদলে মূল ১০টি খাতের (৳ 45,000) ডিফল্ট তালিকা ফিরিয়ে আনা হবে।',
+                    onConfirm: () =>
+                      setLedger((prev) => ({
+                        ...prev,
+                        budgetPlan: cloneDefaultBudgetPlan(),
+                      })),
+                  })
+                }
               />
+            )}
+
+            {activeTab === 'budget' && (
+              <div className="space-y-4">
+                <div>
+                  <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900">
+                    খরচের বিবরণ ও মাসিক বাজেট
+                  </h1>
+                  <p className="text-xs sm:text-sm text-slate-600 mt-0.5">
+                    মাসিক ১০টি খাতের বাজেট পরিকল্পনা, মোট হিসাব এবং খরচ ট্র্যাকিং এক জায়গায়।
+                  </p>
+                </div>
+                <BudgetPlanSection
+                  items={ledger.budgetPlan ?? cloneDefaultBudgetPlan()}
+                  transactions={ledger.transactions}
+                  anchorDate={anchorDate}
+                  defaultViewMode="table"
+                  onUpdateItems={(nextItems: BudgetPlanItem[]) =>
+                    setLedger((prev) => ({
+                      ...prev,
+                      budgetPlan: nextItems,
+                    }))
+                  }
+                  onRecordExpense={(item: BudgetPlanItem) =>
+                    setTxModalState({
+                      isOpen: true,
+                      type: 'expense',
+                      title: item.title,
+                      category: item.title,
+                    })
+                  }
+                  onRequestDeleteItem={(item: BudgetPlanItem) =>
+                    setDeleteConfirmation({
+                      title: 'খরচের খাত মুছবেন?',
+                      description: `“${item.title}” খাতটি মাসিক বাজেট তালিকা থেকে মুছে ফেলা হবে।`,
+                      onConfirm: () =>
+                        setLedger((prev) => ({
+                          ...prev,
+                          budgetPlan: (prev.budgetPlan ?? cloneDefaultBudgetPlan()).filter(
+                            (entry) => entry.id !== item.id
+                          ),
+                        })),
+                    })
+                  }
+                  onRequestResetDefaults={() =>
+                    setDeleteConfirmation({
+                      title: 'ডিফল্ট তালিকায় ফিরবেন?',
+                      description: 'বর্তমান বাজেট তালিকা বদলে মূল ১০টি খাতের (৳ 45,000) ডিফল্ট তালিকা ফিরিয়ে আনা হবে।',
+                      onConfirm: () =>
+                        setLedger((prev) => ({
+                          ...prev,
+                          budgetPlan: cloneDefaultBudgetPlan(),
+                        })),
+                    })
+                  }
+                />
+              </div>
             )}
 
             {activeTab === 'transactions' && (
@@ -1439,7 +1621,7 @@ export default function App() {
         className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe shadow-[0_-4px_20px_rgba(15,23,42,0.06)]"
       >
         <div className="grid grid-cols-5 h-16 items-center px-1">
-          {navItems.slice(0, 2).map((item) => {
+          {mobileBottomNavItems.slice(0, 2).map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
             return (
@@ -1477,7 +1659,7 @@ export default function App() {
             </button>
           </div>
 
-          {navItems.slice(2).map((item) => {
+          {mobileBottomNavItems.slice(2).map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
             return (
@@ -1525,6 +1707,7 @@ export default function App() {
         onClose={() => setIsMobileMenuOpen(false)}
         onManualSync={handleManualSync}
         onOpenProfile={() => setIsProfileModalOpen(true)}
+        onOpenBudgetPlan={() => setActiveTab('budget')}
         onOpenCalculator={() => setIsCalculatorOpen(true)}
         onOpenRecovery={() => setIsRecoveryModalOpen(true)}
         onLogout={handleLogout}
@@ -1546,6 +1729,8 @@ export default function App() {
         isOpen={txModalState.isOpen}
         initialType={txModalState.type}
         initialAmount={txModalState.amount}
+        initialTitle={txModalState.title}
+        initialCategory={txModalState.category}
         remainingBalance={remainingBalance}
         blockerEnabled={ledger.settings.blockerEnabled}
         onClose={() => setTxModalState({ isOpen: false, type: 'income' })}
@@ -1614,6 +1799,7 @@ export default function App() {
         user={authUser}
         isSyncing={isManualSyncing || isSaving}
         isLoggingOut={isLoggingOut}
+        isDemoMode={isDemoMode}
         onClose={() => setIsProfileModalOpen(false)}
         onUserUpdated={(updatedUser) => setAuthUser(updatedUser)}
         onOpenRecovery={() => setIsRecoveryModalOpen(true)}

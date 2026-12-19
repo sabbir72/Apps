@@ -22,6 +22,7 @@ interface UserProfileModalProps {
   user: AuthUser;
   isSyncing: boolean;
   isLoggingOut: boolean;
+  isDemoMode?: boolean;
   onClose: () => void;
   onUserUpdated: (user: AuthUser) => void;
   onOpenRecovery: () => void;
@@ -34,6 +35,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   user,
   isSyncing,
   isLoggingOut,
+  isDemoMode = false,
   onClose,
   onUserUpdated,
   onOpenRecovery,
@@ -89,6 +91,18 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
 
     if (cleanPhone && cleanPhone.replace(/\D/g, '').length < 6) {
       setError('সঠিক মোবাইল নম্বর লিখুন (যেমন: 017XXXXXXXX) অথবা ঘরটি খালি রাখুন।');
+      return;
+    }
+
+    if (isDemoMode) {
+      const updatedUser: AuthUser = {
+        ...user,
+        name: cleanName,
+        ...(cleanUsername ? { username: cleanUsername } : { username: undefined }),
+        ...(cleanPhone ? { phone: cleanPhone } : { phone: undefined }),
+      };
+      onUserUpdated(updatedUser);
+      setSuccessMessage('ডেমো প্রিভিউতে প্রোফাইল তথ্য অস্থায়ীভাবে আপডেট হয়েছে।');
       return;
     }
 

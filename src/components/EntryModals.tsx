@@ -7,6 +7,8 @@ interface TransactionModalProps {
   isOpen: boolean;
   initialType: TransactionType;
   initialAmount?: number;
+  initialTitle?: string;
+  initialCategory?: string;
   remainingBalance: number;
   blockerEnabled: boolean;
   onClose: () => void;
@@ -14,21 +16,41 @@ interface TransactionModalProps {
 }
 
 const INCOME_CATEGORIES = ['বেতন', 'ব্যবসা', 'ফ্রিল্যান্সিং', 'বোনাস', 'ভাড়া প্রাপ্তি', 'অন্যান্য'];
-const EXPENSE_CATEGORIES = ['বাজার', 'বাসা ভাড়া', 'বিল ও রিচার্জ', 'যাতায়াত', 'চিকিৎসা', 'শিক্ষা', 'কেনাকাটা', 'অন্যান্য'];
+const EXPENSE_CATEGORIES = [
+  'পরিবারকে দেওয়া',
+  'ঋণ পরিশোধ',
+  'খাবার ও নাস্তা',
+  'যাতায়াত',
+  'মোবাইল ও ইন্টারনেট',
+  'ব্যক্তিগত খরচ',
+  'চিকিৎসা ও অন্যান্য',
+  'জরুরি ফান্ড',
+  'ভবিষ্যৎ সঞ্চয়',
+  'বিনোদন',
+  'বাজার',
+  'বাসা ভাড়া',
+  'বিল ও রিচার্জ',
+  'চিকিৎসা',
+  'শিক্ষা',
+  'কেনাকাটা',
+  'অন্যান্য',
+];
 
 export const TransactionModal: React.FC<TransactionModalProps> = ({
   isOpen,
   initialType,
   initialAmount,
+  initialTitle,
+  initialCategory,
   remainingBalance,
   blockerEnabled,
   onClose,
   onSubmit,
 }) => {
   const [type, setType] = useState<TransactionType>(initialType);
-  const [title, setTitle] = useState('');
+  const [title, setTitle] = useState(initialTitle || '');
   const [category, setCategory] = useState(
-    initialType === 'income' ? INCOME_CATEGORIES[0] : EXPENSE_CATEGORIES[0]
+    initialCategory || (initialType === 'income' ? INCOME_CATEGORIES[0] : EXPENSE_CATEGORIES[0])
   );
   const [amount, setAmount] = useState(initialAmount ? String(initialAmount) : '');
   const [date, setDate] = useState(getTodayISO());
@@ -37,17 +59,20 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setType(initialType);
-      setCategory(initialType === 'income' ? INCOME_CATEGORIES[0] : EXPENSE_CATEGORIES[0]);
+      const baseCategories = initialType === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+      setCategory(initialCategory || baseCategories[0]);
       setAmount(initialAmount && initialAmount > 0 ? String(initialAmount) : '');
-      setTitle('');
+      setTitle(initialTitle || '');
       setNote('');
       setDate(getTodayISO());
     }
-  }, [isOpen, initialType, initialAmount]);
+  }, [isOpen, initialType, initialAmount, initialTitle, initialCategory]);
 
   if (!isOpen) return null;
 
-  const categories = type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+  const baseCategories = type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+  const categories =
+    category && !baseCategories.includes(category) ? [category, ...baseCategories] : baseCategories;
   const parsedAmount = Number(amount) || 0;
   const willExceed = type === 'expense' && blockerEnabled && parsedAmount > remainingBalance;
 

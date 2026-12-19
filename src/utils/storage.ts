@@ -1,6 +1,7 @@
 import type { LedgerState } from '../types/finance';
 import { getEndOfMonthISO } from './formatters';
 import { recalculatePartyFromHistory } from './partyMath';
+import { cloneDefaultBudgetPlan } from './budgetPlan';
 
 export function createEmptyLedger(workspaceId: string): LedgerState {
   return {
@@ -16,6 +17,7 @@ export function createEmptyLedger(workspaceId: string): LedgerState {
       savingsTargetAmount: 0,
       dailySpendingLimitOverride: null,
     },
+    budgetPlan: cloneDefaultBudgetPlan(),
     updatedAt: new Date().toISOString(),
   };
 }
@@ -35,6 +37,7 @@ function normalizeLoadedLedger(data: LedgerState): LedgerState {
     transactions: Array.isArray(data.transactions) ? data.transactions : [],
     parties: normalizedParties,
     alarms: Array.isArray(data.alarms) ? data.alarms : [],
+    budgetPlan: Array.isArray(data.budgetPlan) ? data.budgetPlan : cloneDefaultBudgetPlan(),
     settings: {
       blockerEnabled: data.settings?.blockerEnabled ?? true,
       blockerThresholdPercent: data.settings?.blockerThresholdPercent ?? 100,

@@ -55,6 +55,15 @@ export interface AlarmReminder {
   snoozedUntil?: string;
 }
 
+export type BudgetPlanGroup = 'essential' | 'debt' | 'daily' | 'savings' | 'lifestyle';
+
+export interface BudgetPlanItem {
+  id: string;
+  title: string;
+  amount: number;
+  group: BudgetPlanGroup;
+}
+
 export interface BudgetSettings {
   blockerEnabled: boolean;
   blockerThresholdPercent: number; // default 100 (% of income)
@@ -70,6 +79,7 @@ export interface LedgerState {
   parties: PartyRecord[];
   alarms: AlarmReminder[];
   settings: BudgetSettings;
+  budgetPlan?: BudgetPlanItem[];
   updatedAt: string;
 }
 

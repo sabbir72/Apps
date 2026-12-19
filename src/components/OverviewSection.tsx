@@ -17,7 +17,7 @@ import {
   TrendingUp,
   Wallet,
 } from 'lucide-react';
-import type { BudgetSettings, PartyRecord, Transaction } from '../types/finance';
+import type { BudgetPlanItem, BudgetSettings, PartyRecord, Transaction } from '../types/finance';
 import { formatCurrency, formatDateBn, getDeadlineStatus } from '../utils/formatters';
 import { calculateDailySpendingLimit } from '../utils/budget';
 import {
@@ -27,25 +27,32 @@ import {
   type TimePeriod,
 } from '../utils/periodFilter';
 import { TimeframeBar } from './TimeframeBar';
+import { BudgetPlanSection } from './BudgetPlanSection';
 
 interface OverviewSectionProps {
   transactions: Transaction[];
   parties: PartyRecord[];
   settings: BudgetSettings;
+  budgetPlan: BudgetPlanItem[];
   period: TimePeriod;
   anchorDate: string;
   onChangePeriod: (period: TimePeriod) => void;
   onChangeAnchorDate: (dateISO: string) => void;
   onOpenAddTransaction: (type: 'income' | 'expense') => void;
   onOpenCalculator: () => void;
-  onNavigateTab: (tab: 'overview' | 'transactions' | 'parties' | 'alarms') => void;
+  onNavigateTab: (tab: 'overview' | 'budget' | 'transactions' | 'parties' | 'alarms') => void;
   onTriggerTestAlarm: () => void;
+  onUpdateBudgetPlan: (items: BudgetPlanItem[]) => void;
+  onRecordBudgetExpense: (item: BudgetPlanItem) => void;
+  onRequestDeleteBudgetItem: (item: BudgetPlanItem) => void;
+  onRequestResetBudgetPlan: () => void;
 }
 
 export const OverviewSection: React.FC<OverviewSectionProps> = ({
   transactions,
   parties,
   settings,
+  budgetPlan,
   period,
   anchorDate,
   onChangePeriod,
@@ -54,6 +61,10 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
   onOpenCalculator,
   onNavigateTab,
   onTriggerTestAlarm,
+  onUpdateBudgetPlan,
+  onRecordBudgetExpense,
+  onRequestDeleteBudgetItem,
+  onRequestResetBudgetPlan,
 }) => {
   const [isSummaryExpanded, setIsSummaryExpanded] = useState(false);
   const [isCategoryExpanded, setIsCategoryExpanded] = useState(false);
@@ -438,6 +449,19 @@ export const OverviewSection: React.FC<OverviewSectionProps> = ({
           </div>
         </div>
       )}
+
+      {/* Expense Breakdown & Monthly Budget Allocation Section */}
+      <BudgetPlanSection
+        items={budgetPlan}
+        transactions={transactions}
+        anchorDate={anchorDate}
+        onUpdateItems={onUpdateBudgetPlan}
+        onRecordExpense={onRecordBudgetExpense}
+        onRequestDeleteItem={onRequestDeleteBudgetItem}
+        onRequestResetDefaults={onRequestResetBudgetPlan}
+        onOpenDedicatedTab={() => onNavigateTab('budget')}
+        defaultViewMode="table"
+      />
 
       {/* Collapsible Dashboard Total Summary Matrix: Day / Week / Month / Year / All-Time */}
       <section className="rounded-3xl bg-white border border-slate-200 p-4 sm:p-6">

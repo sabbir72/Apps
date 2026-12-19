@@ -3,6 +3,7 @@ import {
   Calculator,
   Cloud,
   KeyRound,
+  ListChecks,
   LogOut,
   Plus,
   RefreshCw,
@@ -143,6 +144,7 @@ interface MobileMenuSheetProps {
   onClose: () => void;
   onManualSync: () => Promise<void>;
   onOpenProfile: () => void;
+  onOpenBudgetPlan: () => void;
   onOpenCalculator: () => void;
   onOpenRecovery: () => void;
   onLogout: () => Promise<void>;
@@ -159,6 +161,7 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = ({
   onClose,
   onManualSync,
   onOpenProfile,
+  onOpenBudgetPlan,
   onOpenCalculator,
   onOpenRecovery,
   onLogout,
@@ -261,6 +264,22 @@ export const MobileMenuSheet: React.FC<MobileMenuSheetProps> = ({
             <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-1">
               হিসাব ও সিঙ্ক টুলস
             </p>
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenBudgetPlan();
+              }}
+              className="w-full min-h-[52px] rounded-2xl bg-teal-50 border border-teal-200 px-4 py-3 flex items-center gap-3 text-left active:scale-[0.99] transition-transform"
+            >
+              <span className="w-9 h-9 rounded-xl bg-teal-700 text-white flex items-center justify-center shrink-0">
+                <ListChecks className="w-4 h-4" />
+              </span>
+              <div>
+                <p className="text-sm font-bold text-teal-950">খরচের বিবরণ ও মাসিক বাজেট</p>
+                <p className="text-xs text-teal-800">১০টি খাত ও ৳৪৫,০০০ বাজেট তালিকা দেখুন</p>
+              </div>
+            </button>
             <button
               type="button"
               disabled={isSyncing}

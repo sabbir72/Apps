@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  AtSign,
   Check,
   Copy,
   Eye,
@@ -29,6 +30,9 @@ interface AuthScreenProps {
   onAuthenticated: (user: AuthUser) => void;
   googleLoginEnabled: boolean;
   emailRecoveryEnabled: boolean;
+  needsFirstRunSetup?: boolean;
+  dbConfigured?: boolean;
+  onEnterDemoPreview?: () => void;
   onGoogleSignIn: () => void;
   googleError?: string | null;
   resetToken?: string | null;
@@ -42,19 +46,24 @@ interface AuthResponse {
   message?: string;
 }
 
-type AuthMode = 'login' | 'register' | 'forgot' | 'reset';
+type AuthMode = 'login' | 'register' | 'setup' | 'forgot' | 'reset';
 type RecoveryMethod = 'otp' | 'backup';
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({
   onAuthenticated,
   googleLoginEnabled,
   emailRecoveryEnabled,
+  needsFirstRunSetup = false,
+  dbConfigured = true,
+  onEnterDemoPreview,
   onGoogleSignIn,
   googleError,
   resetToken,
   onResetComplete,
 }) => {
-  const [mode, setMode] = useState<AuthMode>(resetToken ? 'reset' : 'login');
+  const [mode, setMode] = useState<AuthMode>(
+    resetToken ? 'reset' : needsFirstRunSetup ? 'setup' : 'login'
+  );
   const [recoveryMethod, setRecoveryMethod] = useState<RecoveryMethod>(
     emailRecoveryEnabled ? 'otp' : 'backup'
   );
@@ -62,6 +71,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [resendCooldown, setResendCooldown] = useState(0);
 
   const [name, setName] = useState('');
+  const [username, setUsername] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -76,6 +86,12 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (!resetToken && needsFirstRunSetup && mode === 'login' && !email && !password) {
+      setMode('setup');
+    }
+  }, [needsFirstRunSetup, resetToken, mode, email, password]);
 
   useEffect(() => {
     if (!emailRecoveryEnabled && recoveryMethod === 'otp' && !otpSent) {
@@ -140,19 +156,48 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     event.preventDefault();
     clearFeedback();
 
-    if (mode === 'register') {
+    if (mode === 'register' || mode === 'setup') {
       if (name.trim().length < 2) {
         setError('আপনার পূর্ণ নাম লিখুন (কমপক্ষে ২ অক্ষর)।');
         return;
       }
-      if (phone.replace(/\D/g, '').length < 6) {
+      const cleanUsername = username.trim().replace(/^@+/, '').toLowerCase();
+      if (mode === 'setup' && !cleanUsername) {
+        setError('একটি ডিফল্ট ইউজার আইডি লিখুন (যেমন: sabbir_01)।');
+        return;
+      }
+      if (
+        cleanUsername &&
+        (cleanUsername.length < 3 ||
+          cleanUsername.length > 30 ||
+          !/^[a-z0-9._-]+$/.test(cleanUsername) ||
+          !/[a-z0-9]/.test(cleanUsername))
+      ) {
+        setError('ইউজার আইডি ৩-৩০ অক্ষরের হতে হবে (ইংরেজি ছোট অক্ষর, সংখ্যা, ., _ বা -)।');
+        return;
+      }
+      if (mode === 'register' && phone.replace(/\D/g, '').length < 6) {
         setError('সঠিক মোবাইল নম্বর লিখুন (যেমন: 017XXXXXXXX)।');
+        return;
+      }
+      if (mode === 'setup' && phone.trim() && phone.replace(/\D/g, '').length < 6) {
+        setError('সঠিক মোবাইল নম্বর লিখুন অথবা ঘরটি খালি রাখুন।');
         return;
       }
     }
 
-    if (mode !== 'reset' && !email.trim().toLowerCase().endsWith('@gmail.com')) {
-      setError('শুধু @gmail.com address দিয়ে account খুলুন বা লগইন করুন।');
+    if (mode === 'login') {
+      const idText = email.trim();
+      if (!idText) {
+        setError('আপনার ইউজার আইডি অথবা @gmail.com address লিখুন।');
+        return;
+      }
+      if (idText.includes('@') && !idText.startsWith('@') && !idText.toLowerCase().endsWith('@gmail.com')) {
+        setError('শুধু @gmail.com address অথবা আপনার ইউজার আইডি দিয়ে লগইন করুন।');
+        return;
+      }
+    } else if (mode !== 'reset' && !email.trim().toLowerCase().endsWith('@gmail.com')) {
+      setError('শুধু @gmail.com address দিয়ে account খুলুন বা পাসওয়ার্ড উদ্ধার করুন।');
       return;
     }
 
@@ -163,13 +208,28 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
     setIsSubmitting(true);
     try {
+      const cleanUsername = username.trim().replace(/^@+/, '').toLowerCase();
       let action: string = mode;
-      let payload: Record<string, unknown> =
-        mode === 'register'
-          ? { name: name.trim(), phone: phone.trim(), email, password }
-          : { email, password };
+      let payload: Record<string, unknown>;
 
-      if (mode === 'reset') {
+      if (mode === 'setup') {
+        action = 'bootstrap';
+        payload = {
+          name: name.trim(),
+          username: cleanUsername,
+          phone: phone.trim(),
+          email,
+          password,
+        };
+      } else if (mode === 'register') {
+        payload = {
+          name: name.trim(),
+          ...(cleanUsername ? { username: cleanUsername } : {}),
+          phone: phone.trim(),
+          email,
+          password,
+        };
+      } else if (mode === 'reset') {
         action = 'reset-password';
         payload = { token: resetToken, password };
       } else if (mode === 'forgot') {
@@ -179,6 +239,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
         } else {
           payload = { email, recoveryCode: backupCode.trim(), password };
         }
+      } else {
+        payload = { identifier: email.trim(), password };
       }
 
       const response = await fetch(`/api/auth/${action}`, {
@@ -268,12 +330,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
     );
   }
 
+  const isSetup = mode === 'setup';
   const isRegistering = mode === 'register';
   const isResetting = mode === 'reset';
   const isForgot = mode === 'forgot';
   const needsPassword =
     mode === 'login' ||
     isRegistering ||
+    isSetup ||
     isResetting ||
     (isForgot && (recoveryMethod === 'backup' || otpSent));
 
@@ -292,7 +356,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           </div>
           <p className="text-sm font-bold text-emerald-100">TakaLog</p>
           <h1 className="mt-1 text-2xl font-bold">
-            {isRegistering
+            {isSetup
+              ? 'ডিফল্ট ইউজার আইডি সেট করুন'
+              : isRegistering
               ? 'নতুন অ্যাকাউন্ট খুলুন'
               : isForgot
               ? 'সহজে পাসওয়ার্ড উদ্ধার করুন'
@@ -301,13 +367,34 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
               : 'আপনার হিসাবে লগইন করুন'}
           </h1>
           <p className="mt-2 text-sm leading-relaxed text-emerald-50">
-            {isForgot
+            {isSetup
+              ? 'প্রথমবার চালুর জন্য নিজের পছন্দের ইউজার আইডি, ইমেইল ও শক্তিশালী পাসওয়ার্ড ঠিক করুন।'
+              : isForgot
               ? 'ইমেইল কোড, ব্যাকআপ রিকভারি কোড অথবা Google দিয়ে সাথে সাথেই ফিরে আসুন।'
               : 'আপনার হিসাব শুধু আপনার account-এই থাকবে।'}
           </p>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4 p-6 sm:p-8">
+          {!dbConfigured && onEnterDemoPreview && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 space-y-3">
+              <div className="space-y-1">
+                <p className="text-sm font-bold text-amber-950">ডেটাবেস এখনো সংযুক্ত নয়</p>
+                <p className="text-xs leading-relaxed text-amber-900">
+                  এই প্রিভিউতে <code>MONGODB_URI</code> সেট করা নেই। সব ফিচার এখনই ঘুরে দেখতে নিচের ডেমো প্রিভিউ বাটনে চাপ দিন।
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={onEnterDemoPreview}
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-bold text-white transition hover:bg-slate-800"
+              >
+                <ArrowRight className="h-4 w-4" />
+                ডেমো প্রিভিউতে সব ফিচার দেখুন
+              </button>
+            </div>
+          )}
+
           {googleError && googleError !== 'google_not_configured' && (
             <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-3 text-sm text-amber-900">
               {googleError === 'google_gmail_required'
@@ -386,45 +473,74 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             </div>
           )}
 
-          {isRegistering && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <div>
-                <label htmlFor="auth-name" className="mb-1.5 block text-sm font-semibold text-slate-700">
-                  আপনার নাম
-                </label>
-                <div className="relative">
-                  <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                  <input
-                    id="auth-name"
-                    type="text"
-                    autoComplete="name"
-                    required
-                    minLength={2}
-                    maxLength={80}
-                    placeholder="যেমন: সাব্বির আহমেদ"
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                    className="min-h-12 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-3.5 text-base text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-100"
-                  />
+          {(isRegistering || isSetup) && (
+            <div className="space-y-3.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                <div>
+                  <label htmlFor="auth-name" className="mb-1.5 block text-sm font-semibold text-slate-700">
+                    আপনার নাম
+                  </label>
+                  <div className="relative">
+                    <User className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      id="auth-name"
+                      type="text"
+                      autoComplete="name"
+                      required
+                      minLength={2}
+                      maxLength={80}
+                      placeholder="যেমন: সাব্বির আহমেদ"
+                      value={name}
+                      onChange={(event) => setName(event.target.value)}
+                      className="min-h-12 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-3.5 text-base text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-100"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="auth-phone" className="mb-1.5 block text-sm font-semibold text-slate-700">
+                    মোবাইল নম্বর {isSetup && <span className="text-xs font-normal text-slate-400">(ঐচ্ছিক)</span>}
+                  </label>
+                  <div className="relative">
+                    <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                    <input
+                      id="auth-phone"
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      required={isRegistering}
+                      maxLength={20}
+                      placeholder="যেমন: 017XXXXXXXX"
+                      value={phone}
+                      onChange={(event) => setPhone(event.target.value)}
+                      className="min-h-12 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-3.5 text-base font-mono-num text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-100"
+                    />
+                  </div>
                 </div>
               </div>
 
               <div>
-                <label htmlFor="auth-phone" className="mb-1.5 block text-sm font-semibold text-slate-700">
-                  মোবাইল নম্বর
-                </label>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <label htmlFor="auth-username" className="block text-sm font-semibold text-slate-700">
+                    ইউজার আইডি (User ID)
+                  </label>
+                  <span className="text-xs text-slate-400">
+                    {isSetup ? 'আবশ্যিক · লগইনে ব্যবহার করবেন' : 'ঐচ্ছিক · ছোট হাতের ইংরেজি'}
+                  </span>
+                </div>
                 <div className="relative">
-                  <Phone className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <AtSign className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                   <input
-                    id="auth-phone"
-                    type="tel"
-                    inputMode="tel"
-                    autoComplete="tel"
-                    required
-                    maxLength={20}
-                    placeholder="যেমন: 017XXXXXXXX"
-                    value={phone}
-                    onChange={(event) => setPhone(event.target.value)}
+                    id="auth-username"
+                    type="text"
+                    autoComplete="username"
+                    required={isSetup}
+                    maxLength={30}
+                    placeholder="যেমন: sabbir_admin"
+                    value={username}
+                    onChange={(event) =>
+                      setUsername(event.target.value.replace(/^@+/, '').toLowerCase())
+                    }
                     className="min-h-12 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-3.5 text-base font-mono-num text-slate-900 outline-none transition focus:border-emerald-500 focus:bg-white focus:ring-4 focus:ring-emerald-100"
                   />
                 </div>
@@ -435,14 +551,15 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
           {!isResetting && (
             <div>
               <label htmlFor="auth-email" className="mb-1.5 block text-sm font-semibold text-slate-700">
-                ইমেইল
+                {mode === 'login' ? 'ইউজার আইডি অথবা ইমেইল' : 'ইমেইল'}
               </label>
               <input
                 id="auth-email"
-                type="email"
-                autoComplete="email"
+                type={mode === 'login' ? 'text' : 'email'}
+                autoComplete={mode === 'login' ? 'username' : 'email'}
                 required
                 maxLength={254}
+                placeholder={mode === 'login' ? 'sabbir_admin অথবা name@gmail.com' : 'name@gmail.com'}
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
                 readOnly={isForgot && recoveryMethod === 'otp' && otpSent}
@@ -462,7 +579,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   অন্য ইমেইল ব্যবহার করুন
                 </button>
               ) : (
-                <p className="mt-1.5 text-xs text-slate-500">শুধু @gmail.com address গ্রহণ করা হবে।</p>
+                <p className="mt-1.5 text-xs text-slate-500">
+                  {mode === 'login'
+                    ? 'আপনার ইউজার আইডি বা @gmail.com address দিয়ে লগইন করুন।'
+                    : 'শুধু @gmail.com address গ্রহণ করা হবে।'}
+                </p>
               )}
             </div>
           )}
@@ -529,9 +650,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                 <input
                   id="auth-password"
                   type={isPasswordVisible ? 'text' : 'password'}
-                  autoComplete={isRegistering || isResetting || isForgot ? 'new-password' : 'current-password'}
+                  autoComplete={isRegistering || isSetup || isResetting || isForgot ? 'new-password' : 'current-password'}
                   required
-                  minLength={isRegistering || isResetting || isForgot ? 12 : undefined}
+                  minLength={isRegistering || isSetup || isResetting || isForgot ? 12 : undefined}
                   maxLength={128}
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
@@ -547,7 +668,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                   {isPasswordVisible ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
-              {(isRegistering || isResetting || isForgot) && (
+              {(isRegistering || isSetup || isResetting || isForgot) && (
                 <p
                   className={`mt-1.5 text-xs font-medium ${
                     passwordCharsCount >= 12 ? 'text-emerald-700' : 'text-slate-500'
@@ -567,6 +688,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
             {isSubmitting ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}
             {isSubmitting
               ? 'অপেক্ষা করুন...'
+              : isSetup
+              ? 'ডিফল্ট আইডি তৈরি ও লগইন করুন'
               : isRegistering
               ? 'অ্যাকাউন্ট তৈরি করুন'
               : isForgot
@@ -595,7 +718,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
 
           {mode !== 'reset' && (
             <p className="pt-1 text-center text-sm text-slate-600">
-              {isRegistering ? 'আগে থেকেই account আছে?' : isForgot ? 'মনে পড়েছে?' : 'নতুন এখানে?'}{' '}
+              {isRegistering || isSetup ? 'আগে থেকেই account আছে?' : isForgot ? 'মনে পড়েছে?' : 'নতুন এখানে?'}{' '}
               <button
                 type="button"
                 onClick={() => {

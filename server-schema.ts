@@ -58,6 +58,13 @@ export interface BudgetSettingsDoc {
   dailySpendingLimitOverride: number | null;
 }
 
+export interface BudgetPlanItemDoc {
+  id: string;
+  title: string;
+  amount: number;
+  group: 'essential' | 'debt' | 'daily' | 'savings' | 'lifestyle';
+}
+
 export interface LedgerSummaryDoc {
   totalIncome: number;
   cashExpense: number;
@@ -74,6 +81,7 @@ export interface StoredLedgerDocument {
   parties: PartyDoc[];
   alarms: AlarmDoc[];
   settings: BudgetSettingsDoc;
+  budgetPlan?: BudgetPlanItemDoc[];
   summary: LedgerSummaryDoc;
   updatedAt: string;
 }
@@ -280,6 +288,25 @@ export function normalizeLedgerDocument(
     .reduce((sum, p) => sum + Math.max(0, p.totalAmount - p.paidAmount), 0);
   const remainingBalance = totalIncome - totalExpense;
 
+  const validGroups = new Set(['essential', 'debt', 'daily', 'savings', 'lifestyle']);
+  let budgetPlan: BudgetPlanItemDoc[] | undefined;
+  if (Array.isArray(payload.budgetPlan)) {
+    budgetPlan = [];
+    for (const entry of payload.budgetPlan.slice(0, 60)) {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue;
+      const obj = entry as Record<string, unknown>;
+      const rawGroup = typeof obj.group === 'string' && validGroups.has(obj.group) ? obj.group : 'essential';
+      const title = asCleanString(obj.title, '', 120).trim();
+      if (!title) continue;
+      budgetPlan.push({
+        id: asCleanString(obj.id, `bp-${Date.now()}-${budgetPlan.length}`, 80),
+        title,
+        amount: asFiniteNumber(obj.amount, 0, 0),
+        group: rawGroup as BudgetPlanItemDoc['group'],
+      });
+    }
+  }
+
   return {
     schemaVersion: 1,
     workspaceId: cleanId,
@@ -287,6 +314,7 @@ export function normalizeLedgerDocument(
     parties,
     alarms,
     settings,
+    ...(budgetPlan !== undefined ? { budgetPlan } : {}),
     summary: {
       totalIncome,
       cashExpense,
@@ -420,6 +448,19 @@ export function buildWorkspaceCollectionValidator(): Record<string, unknown> {
               isCompleted: { bsonType: 'bool' },
               lastTriggeredAt: { bsonType: 'string' },
               snoozedUntil: { bsonType: 'string' },
+            },
+          },
+        },
+        budgetPlan: {
+          bsonType: 'array',
+          items: {
+            bsonType: 'object',
+            required: ['id', 'title', 'amount', 'group'],
+            properties: {
+              id: { bsonType: 'string' },
+              title: { bsonType: 'string' },
+              amount: { bsonType: 'number', minimum: 0 },
+              group: { enum: ['essential', 'debt', 'daily', 'savings', 'lifestyle'] },
             },
           },
         },
